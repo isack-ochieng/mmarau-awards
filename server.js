@@ -303,6 +303,13 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       return sendJson(response, 201, { message: "Your ballot has been recorded. Thank you for celebrating campus excellence." });
     }
 
+    if (request.method === "GET" && pathname === "/api/results") {
+      if (await currentPhase() !== "closed") {
+        return sendJson(response, 403, { error: "Results will be shared after voting closes." });
+      }
+      return sendJson(response, 200, { results: await getResults() });
+    }
+
     if (pathname.startsWith("/api/admin/")) {
       if (!adminAuthorized(request, settings.adminToken)) return sendJson(response, 401, { error: "Staff access required." });
     }
