@@ -64,7 +64,7 @@ function renderNominees() {
   if (!visible) return;
   grid.innerHTML = appState.nominees.map((nominee, index) => {
     const category = appState.categories.find((item) => item.id === nominee.category);
-    const initials = String(nominee.name || "MMU").trim().split(/\\s+/).slice(0, 2).map((part) => part[0] || "").join("").toUpperCase();
+    const initials = String(nominee.name || "MMU").trim().split(/\s+/).slice(0, 2).map((part) => part[0] || "").join("").toUpperCase();
     const portrait = nominee.profileImageUrl
       ? '<img src="' + escapeHtml(nominee.profileImageUrl) + '" alt="' + escapeHtml("Portrait of " + nominee.name) + '" loading="lazy">'
       : '<span class="nominee-initials" aria-hidden="true">' + escapeHtml(initials) + '</span>';
@@ -191,7 +191,7 @@ function renderBallot() {
     String(index + 1).padStart(2, "0") + ' / ' + escapeHtml(group.category.title) +
     '</span><small>' + group.nominees.length + (group.nominees.length === 1 ? " nominee" : " nominees") + '</small></div>' +
     '<div class="paid-nominee-grid">' + group.nominees.map((nominee) => {
-      const initials = String(nominee.name || "MMU").trim().split(/\\s+/).slice(0, 2).map((part) => part[0] || "").join("").toUpperCase();
+    const initials = String(nominee.name || "MMU").trim().split(/\s+/).slice(0, 2).map((part) => part[0] || "").join("").toUpperCase();
       const image = nominee.profileImageUrl
         ? '<img src="' + escapeHtml(nominee.profileImageUrl) + '" alt="" loading="lazy">'
         : '<span class="paid-nominee-initials" aria-hidden="true">' + escapeHtml(initials) + '</span>';
@@ -253,6 +253,7 @@ function showPaymentStatus(payment) {
     $("#payment-message").textContent = "Thank you. Your paid votes have been added.";
     $("#payment-message").className = "form-feedback success";
     if (paymentPollTimer) clearTimeout(paymentPollTimer);
+    activePaymentId = "";
     return;
   }
 
@@ -264,6 +265,7 @@ function showPaymentStatus(payment) {
     submit.querySelector("span").textContent = "Try M-PESA again";
     $("#payment-message").textContent = "No votes were added. A new payment can be started.";
     $("#payment-message").className = "form-feedback error";
+    activePaymentId = "";
     return;
   }
 
