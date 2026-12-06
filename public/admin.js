@@ -16,7 +16,10 @@ const activityLabels = {
   phase_changed: "Election phase updated",
   nomination_approved: "Nomination review",
   nomination_rejected: "Nomination review",
-  voter_codes_issued: "A ballot-code batch was issued"
+  voter_codes_issued: "A legacy ballot-code batch was issued",
+  mpesa_payment_confirmed: "An M-PESA payment was confirmed",
+  mpesa_payment_failed: "An M-PESA payment failed",
+  mpesa_payment_review: "An M-PESA payment needs review"
 };
 
 const dateFormatter = new Intl.DateTimeFormat("en-KE", {
@@ -73,6 +76,7 @@ function handleExpiredAccess() {
   $("#admin-token").value = "";
   $("#nomination-queue").innerHTML = '<p class="queue-empty">Sign in to load the nomination queue.</p>';
   $("#activity-list").innerHTML = '<li class="activity-empty">Sign in to view staff activity.</li>';
+  $("#payment-list").innerHTML = '<p class="queue-empty">Sign in to load M-PESA transactions.</p>';
   $("#code-output").value = "";
   $("#code-output-panel").hidden = true;
   message("#auth-message", "Your staff session is no longer authorised. Enter the access key again.", "error");
@@ -106,9 +110,11 @@ function renderOverview(data) {
   $("#stat-pending").textContent = data.summary?.pending ?? "—";
   $("#stat-approved").textContent = data.summary?.approved ?? "—";
   $("#stat-ballots").textContent = data.summary?.ballotsSubmitted ?? "—";
-  $("#stat-issued").textContent = data.summary?.tokensIssued ?? "—";
-  $("#stat-redeemed").textContent = data.summary?.tokensRedeemed ?? "—";
-  $("#stat-rejected").textContent = data.summary?.rejected ?? "—";
+  $("#stat-pending-payments").textContent = data.summary?.pendingPayments ?? "—";
+  $("#stat-paid-payments").textContent = data.summary?.paidPayments ?? "—";
+  $("#stat-paid-votes").textContent = data.summary?.paidVotes ?? "—";
+  $("#stat-revenue").textContent = "KSh " + (data.summary?.revenueKes ?? 0).toLocaleString("en-KE");
+  $("#stat-review-payments").textContent = data.summary?.reviewPayments ?? "—";
   $("#phase-select").value = activePhase;
 }
 
@@ -183,9 +189,54 @@ function describeActivity(event) {
       " to " + (phaseLabels[event.to] || event.to || "unknown") + ".";
   }
   if (event.type === "voter_codes_issued") {
-    return (event.count || 0) + " single-use ballot code" + (event.count === 1 ? "" : "s") + " generated.";
+    return (event.count || 0) + " legacy single-use ballot code" + (event.count === 1 ? "" : "s") + " generated.";
   }
+  if (event.type === "mpesa_payment_confirmed") {
+    return (event.quantity || 0) + " votes credited after M-PESA confirmation (KSh " + Number(event.amountKes || 0).toLocaleString("en-KE") + ").";
+  }
+  if (event.type === "mpesa_payment_failed") return "The STK request did not complete; no votes were credited.";
+  if (event.type === "mpesa_payment_review") return "The callback details did not match the order and require reconciliation. No votes were credited.";
   return activityLabels[event.type] || "Staff operation recorded.";
+}
+
+async function loadPayments() {
+  const status = $("#payment-filter").value;
+  const list = $("#payment-list");
+  message("#payment-message", "");
+  list.innerHTML = '<p class="queue-empty">Loading M-PESA transactions…</p>';
+  $("#payments-count").textContent = "Loading transactions…";
+  try {
+    const data = await api("/api/admin/payments?status=" + encodeURIComponent(status));
+    const records = Array.isArray(data.payments) ? data.payments : [];
+    $("#payments-count").textContent = records.length + (records.length === 1 ? " transaction" : " transactions");
+    if (!records.length) {
+      list.innerHTML = '<p class="queue-empty">No ' + escapeHtml(status) + ' M-PESA transactions found.</p>';
+      return;
+    }
+    list.innerHTML = records.map((payment) => {
+      const category = categoryLabels.get(payment.category) || payment.category || "MMU Awards";
+      const paymentStatus = payment.status === "paid" ? "Confirmed" :
+        payment.status === "pending" || payment.status === "initiating" ? "Pending" :
+        payment.status === "review" ? "Needs review" : "Failed";
+      const statusClass = payment.status === "paid" ? "paid" :
+        payment.status === "review" ? "review" :
+        payment.status === "failed" ? "failed" : "pending";
+      return '<article class="payment-record">' +
+        '<div class="payment-record-top"><span class="payment-status payment-status-' + statusClass + '">' + paymentStatus + '</span><time>' + escapeHtml(formatDate(payment.paidAt || payment.createdAt)) + '</time></div>' +
+        '<h4>' + escapeHtml(payment.nomineeName || "Nominee") + '</h4>' +
+        '<p class="payment-record-category">' + escapeHtml(category) + '</p>' +
+        '<div class="payment-record-details"><span><small>Votes</small><strong>' + Number(payment.quantity || 0) + '</strong></span>' +
+        '<span><small>Amount</small><strong>KSh ' + Number(payment.amountKes || 0).toLocaleString("en-KE") + '</strong></span>' +
+        '<span><small>Payer</small><strong>' + escapeHtml(payment.phoneNumber || "—") + '</strong></span></div>' +
+        (payment.mpesaReceiptNumber ? '<p class="payment-receipt">M-PESA receipt <b>' + escapeHtml(payment.mpesaReceiptNumber) + '</b></p>' : '') +
+        (payment.resultDescription && payment.status !== "paid" ? '<p class="payment-result-description">' + escapeHtml(payment.resultDescription) + '</p>' : '') +
+        '</article>';
+    }).join("");
+  } catch (error) {
+    list.innerHTML = "";
+    $("#payments-count").textContent = "Transactions unavailable";
+    message("#payment-message", error.message, "error");
+  }
 }
 
 async function loadActivity() {
@@ -224,14 +275,14 @@ async function signIn(token) {
   $("#election-title").textContent = overview.title || "MMU Awards";
   $("#election-id").textContent = "Election reference: " + overview.electionId;
   renderOverview(overview);
-  await Promise.all([loadQueue(), loadActivity(), updateDatabaseStatus()]);
+  await Promise.all([loadQueue(), loadActivity(), loadPayments(), updateDatabaseStatus()]);
 }
 
 async function refreshWorkspace() {
   const button = $("#refresh-workspace");
   button.disabled = true;
   try {
-    await Promise.all([refreshOverview(), loadQueue(), loadActivity(), updateDatabaseStatus()]);
+    await Promise.all([refreshOverview(), loadQueue(), loadPayments(), loadActivity(), updateDatabaseStatus()]);
     message("#queue-message", "Workspace data refreshed.", "success");
   } catch (error) {
     message("#queue-message", error.message, "error");
@@ -357,49 +408,5 @@ $("#save-phase").addEventListener("click", async () => {
   }
 });
 
-$("#code-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const button = form.querySelector('[type="submit"]');
-  const count = Number(new FormData(form).get("count"));
-  if (!Number.isInteger(count) || count < 1 || count > 100) {
-    message("#code-message", "Choose a number from 1 to 100.", "error");
-    return;
-  }
-
-  button.disabled = true;
-  $("#code-output").value = "";
-  $("#code-output-panel").hidden = true;
-  message("#code-message", "Generating secure single-use codes…");
-  try {
-    const data = await api("/api/admin/voter-tokens", { method: "POST", body: JSON.stringify({ count }) });
-    $("#code-output").value = data.tokens.join("\n");
-    $("#code-output-panel").hidden = false;
-    message("#code-message", data.tokens.length + " codes generated. Copy them now and distribute them securely.", "success");
-    await Promise.all([refreshOverview(), loadActivity()]);
-    $("#code-output-panel").scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
-  } catch (error) {
-    message("#code-message", error.message, "error");
-  } finally {
-    button.disabled = false;
-  }
-});
-
-$("#copy-codes").addEventListener("click", async () => {
-  const value = $("#code-output").value;
-  try {
-    await navigator.clipboard.writeText(value);
-    message("#code-message", "Codes copied. Store and distribute them securely.", "success");
-  } catch {
-    $("#code-output").focus();
-    $("#code-output").select();
-    message("#code-message", "Select and copy the codes manually. Clipboard access was unavailable.", "error");
-  }
-});
-
-$("#clear-codes").addEventListener("click", () => {
-  if (!window.confirm("Clear the plaintext codes from this screen? They cannot be retrieved from the database after this.")) return;
-  $("#code-output").value = "";
-  $("#code-output-panel").hidden = true;
-  message("#code-message", "Plaintext codes cleared from this screen.");
-});
+$("#refresh-payments").addEventListener("click", loadPayments);
+$("#payment-filter").addEventListener("change", loadPayments);
