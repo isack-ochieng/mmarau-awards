@@ -263,7 +263,8 @@ Requires the same bearer-token authorisation. It changes a matching pending nomi
 {
   "nomineeId": "approved-nominee-object-id",
   "quantity": 10,
-  "phoneNumber": "0712345678"
+  "phoneNumber": "0712345678",
+  "idempotencyKey": "client-generated-uuid"
 }
 ```
 
@@ -273,12 +274,12 @@ Rules:
 - Only an approved nominee belonging to the current election may be selected.
 - Quantity must be an integer from 1 to 100.
 - The backend normalises Kenyan mobile numbers and calculates `amountKes = quantity * 10`. Never trust a client-supplied amount.
-- A payment intent is stored before the external STK Push call.
+- The browser sends one UUID purchase idempotency key per intentional checkout. A unique MongoDB index prevents repeated requests from creating multiple STK prompts for the same purchase.\n- A payment intent is stored before the external STK Push call.
 - A successful Daraja request response means only that the prompt was accepted for processing. It does not add votes.
 - The public payment reference is an unguessable UUID; `GET /api/payments/:paymentId` returns only its safe status, quantity, amount, nominee and M-PESA receipt.
-- Payment is credited only after a successful callback matches checkout request ID, expected amount, expected payer phone and a valid unique M-PESA receipt.
+- Payment is credited only after a successful callback matches checkout request ID, expected amount, expected payer phone and a valid unique M-PESA receipt. Daraja STK password timestamps must use `Africa/Nairobi`, not the Render host timezone.
 - The payment state update, `votePurchases` insert and staff audit event are committed in one MongoDB transaction. Repeated callbacks cannot credit the same purchase twice.
-- Callback mismatches enter `review`, never `paid`. Failed or review payments do not count as votes.
+- Callback mismatches enter `review`, never `paid`. Failed or review payments do not count as votes. An uncertain network result from the STK initiation call is also marked `review`, not `failed`, and must not invite the voter to submit a second purchase.
 - Results sum only `votePurchases.quantity`; legacy `ballots` are excluded.
 
 The callback route is `POST /api/payments/mpesa/callback/:secret`. Its secret path component is generated from `MPESA_CALLBACK_SECRET` and must never be logged or exposed.
@@ -315,7 +316,7 @@ Rules:
 - Preserve election scoping across nominations, payments, vote purchases, results and administrative events.
 - Never count a purchase unless its payment record reached `paid` after callback validation.
 - Do not store an unverified browser success state as a vote.
-- Never log full payer phone numbers, consumer secrets, passkeys, callback secrets, access tokens, M-PESA receipts or payment callback payloads.
+- Never log full payer phone numbers, consumer secrets, passkeys, callback secrets, access tokens, M-PESA receipts or payment callback payloads. Unknown STK outcomes must be placed in `review`; do not send a second prompt automatically.
 - Paid voting is not anonymous: the payment record includes payer phone/receipt and vote-purchase record includes the nominee and quantity.
 - Do not claim one-person-one-vote. Users may buy multiple votes, including several transactions for the same nominee.
 - Do not remove transactions, uniqueness constraints, or phase checks to make a demo pass.
