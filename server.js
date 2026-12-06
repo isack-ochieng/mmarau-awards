@@ -322,7 +322,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       "{{NOMINEE_AFFILIATION}}": escapeHtml(nominee.affiliation || ""),
       "{{CATEGORY_TITLE}}": escapeHtml(category?.title || "MMU Awards"),
       "{{NOMINEE_SUMMARY}}": escapeHtml(String(nominee.reason || "").slice(0, 260)),
-      "{{VOTE_LINK}}": "/#vote",
+      "{{VOTE_LINK}}": "/?nominee=" + encodeURIComponent(id) + "#vote",
       "{{SHARE_TEXT}}": escapeHtml("Vote for " + nominee.name + " in " + (category?.title || "MMU Awards") + " at Maasai Mara University."),
       "{{WHATSAPP_URL}}": escapeHtml("https://wa.me/?text=" + encodeURIComponent("Vote for " + nominee.name + " in " + (category?.title || "MMU Awards") + " at Maasai Mara University. " + profileUrl)),
       "{{FACEBOOK_URL}}": escapeHtml("https://www.facebook.com/sharer/sharer.php?u=" + encodeURIComponent(profileUrl)),
