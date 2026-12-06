@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#211f1b">
+  <meta name="description" content="{{OG_DESCRIPTION}}">
+  <link rel="canonical" href="{{CANONICAL_URL}}">
+  <link rel="icon" href="/mmarau-logo.png" type="image/png">
+  <link rel="stylesheet" href="/nominee.css">
+  <meta property="og:type" content="profile">
+  <meta property="og:site_name" content="MMU Awards">
+  <meta property="og:title" content="{{OG_TITLE}}">
+  <meta property="og:description" content="{{OG_DESCRIPTION}}">
+  <meta property="og:url" content="{{CANONICAL_URL}}">
+  <meta property="og:image" content="{{OG_IMAGE}}">
+  <meta property="og:image:alt" content="{{NOMINEE_ALT}}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{OG_TITLE}}">
+  <meta name="twitter:description" content="{{OG_DESCRIPTION}}">
+  <meta name="twitter:image" content="{{OG_IMAGE}}">
+  <title>{{PAGE_TITLE}}</title>
+  <script src="/nominee-share.js" defer></script>
+</head>
+<body>
+  <header class="profile-header">
+    <a class="profile-brand" href="/" aria-label="MMU Awards home">
+      <img src="/mmarau-logo.png" alt="Maasai Mara University emblem">
+      <span><strong>MMU</strong><small>AWARDS</small></span>
+    </a>
+    <a class="back-link" href="/#awards">Explore all awards <span aria-hidden="true">↗</span></a>
+  </header>
+
+  <main class="profile-main">
+    <div class="profile-kicker"><span></span> MMU AWARDS / NOMINEE SPOTLIGHT</div>
+    <article class="profile-card">
+      <div class="profile-portrait">
+        <img src="{{NOMINEE_IMAGE}}" alt="{{NOMINEE_ALT}}" width="720" height="900">
+        <span class="portrait-caption">MAASAI MARA UNIVERSITY</span>
+      </div>
+      <div class="profile-copy">
+        <span class="profile-category">{{CATEGORY_TITLE}}</span>
+        <h1>{{NOMINEE_NAME}}</h1>
+        <p class="profile-affiliation">{{NOMINEE_AFFILIATION}}</p>
+        <div class="profile-rule"><span>✦</span></div>
+        <p class="profile-summary">{{NOMINEE_SUMMARY}}</p>
+        <p class="profile-note">Recognised by the MMU campus community. Discover the shortlist and take part in the awards.</p>
+        <a class="profile-vote" href="{{VOTE_LINK}}">Vote for {{NOMINEE_NAME}} <span aria-hidden="true">↗</span></a>
+        <div class="profile-share">
+          <span>SHARE THIS NOMINEE</span>
+          <div class="share-links">
+            <a href="{{WHATSAPP_URL}}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+            <a href="{{FACEBOOK_URL}}" target="_blank" rel="noopener noreferrer">Facebook</a>
+            <a href="{{X_URL}}" target="_blank" rel="noopener noreferrer">X</a>
+            <a href="{{LINKEDIN_URL}}" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+            <button type="button" id="native-share">More apps</button>
+            <button type="button" id="copy-profile">Copy link</button>
+          </div>
+          <p id="share-message" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+    </article>
+  </main>
+
+  <footer class="profile-footer">
+    <span>MMU AWARDS / CELEBRATING OUR PEOPLE</span>
+    <span>Designed and developed by <a href="https://isack-ochieng.pages.dev" target="_blank" rel="noopener noreferrer">Isack Ochieng</a></span>
+  </footer>
+</body>
+</html>
