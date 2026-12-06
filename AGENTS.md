@@ -157,20 +157,20 @@ The agent may improve the arrangement, but should consider this information arch
 
 1. **Ceremony masthead:** MMU Awards identity, edition/year only when confirmed, concise university attribution, clear navigation, and phase-aware primary action.
 2. **Ceremonial hero:** distinctive event title and strong editorial statement, a real visual focal point (approved university imagery, original graphic composition, trophy/medallion artwork, or a carefully designed CSS/SVG treatment), and an obvious next action.
-3. **Awards overview:** the eleven configured categories presented with visual hierarchy and category-specific descriptions.
+3. **Awards overview:** the thirteen configured categories presented with visual hierarchy and category-specific descriptions.
 4. **How it works:** concise explanation of nomination, review, nominee announcement, voting, and results.
 5. **Nomination experience:** focused and trustworthy form, clear consent requirement, useful validation, and confirmation/error feedback.
 6. **Nominee showcase:** approved nominees only; never expose pending submissions. Present nominees clearly and consistently when the election reaches the voting phase.
-7. **Voting experience:** readable ballot grouped by category, one nominee per category, one-time-code field, review/confirmation step, and explicit successful submission state.
+7. **Voting experience:** paid vote selection grouped by category, one nominee per purchase, a quantity selector (1–100), Kenyan phone field, KSh 10 × quantity total, STK Push, pending/confirmed/failed/review states, and receipt after confirmation.
 8. **Results experience:** hidden until the backend reports `closed`; results should be legible and celebratory without implying more verification than has happened.
 9. **Staff tools:** nomination review and code issuance remain protected. A visual redesign must not make staff-only operations public or leak secrets.
-10. **Trust and privacy:** explain eligibility, one-time codes, review, and limitations plainly. Avoid claiming guaranteed anonymity.
+10. **Trust and privacy:** explain paid votes, M-PESA receipts, nominee selection, payment reconciliation and the fact that paid voting is not anonymous. Avoid unsupported claims about one-person-one-vote.
 
 This is a design guide, not a requirement to display every section simultaneously. Use phase-aware content so a user sees the action relevant to the current phase.
 
 ## 6. Awards categories and content integrity
 
-The current backend defines eleven category IDs and labels. Keep these identifiers stable because the frontend and stored nominations depend on them:
+The current backend defines thirteen category IDs and labels. Keep these identifiers stable because the frontend and stored nominations depend on them:
 
 | ID | Current display name |
 | --- | --- |
@@ -181,7 +181,12 @@ The current backend defines eleven category IDs and labels. Keep these identifie
 | `club` | Best Club or Society |
 | `support` | Most Supportive Staff Member |
 | `sports` | Sports Personality of the Year |
-| `rising-star` | Rising Star |\n| `fashionista` | Fashionista of the Year |\n| `content-creator` | Content Creator of the Year |\n| `most-impactful-club` | Most Impactful Club |
+| `rising-star` | Rising Star |
+| `fashionista` | Fashionista of the Year |
+| `content-creator` | Content Creator of the Year |
+| `most-impactful-club` | Most Impactful Club |
+| `student-innovator` | Student Innovator of the Year |
+| `student-entrepreneur` | Student Entrepreneur of the Year |
 
 You may improve presentation and copy, but do not silently change IDs, remove a category, or invent additional official categories. Any category change must be treated as a product/data decision and checked against existing MongoDB records and the owner’s approval.
 
@@ -236,46 +241,49 @@ The UI must explain consent, preserve browser form validation, show server error
 
 ### `GET /api/admin/nominations?status=pending`
 
-Requires `Authorization: Bearer <AWARDS_ADMIN_TOKEN>`. The supported status filters are `pending` and `approved`. The default is `pending`.
+Requires `Authorization: Bearer <AWARDS_ADMIN_TOKEN>`. The supported status filters are `pending`, `approved` and `rejected`. The default is `pending`.
 
 ### `POST /api/admin/nominations/:id/approve`
 
 Requires the same bearer-token authorisation. It changes a matching pending nomination to approved. Do not expose this action to unauthorised users.
 
-### `POST /api/admin/voter-tokens`
+### Retired one-time-code routes
 
-Requires the same bearer-token authorisation. Expected JSON:
+- `POST /api/admin/voter-tokens` returns HTTP 410.
+- `POST /api/votes` returns HTTP 410.
+- Keep old `voterTokens` and `ballots` documents for historical preservation, but never accept new free-code votes or include legacy ballot records in current paid-vote results.
 
-```json
-{ "count": 10 }
-```
+### Paid voting API
 
-The server accepts an integer from 1 to 100 and returns the newly generated single-use codes. Codes are shown once. The interface must make secure copying/distribution instructions unmistakable and must never publish codes or write them to analytics/logs.
+`GET /api/payments/config` returns the configured public unit price (KSh 10), maximum quantity per purchase (100) and whether checkout is currently available. It never exposes Daraja credentials.
 
-### `POST /api/votes`
-
-Expected JSON:
+`POST /api/payments/mpesa/stkpush` expects:
 
 ```json
 {
-  "token": "single-use-campus-code",
-  "choices": [
-    { "category": "influential", "nomineeId": "approved-nominee-id" }
-  ]
+  "nomineeId": "approved-nominee-object-id",
+  "quantity": 10,
+  "phoneNumber": "0712345678"
 }
 ```
 
-Rules enforced by the server:
+Rules:
 
 - Voting is accepted only in the `voting` phase.
-- A valid admin token and a voter hash secret of at least 32 characters are required for MongoDB-backed voting.
-- The ballot code must be valid, issued, and unused.
-- Each choice must reference an approved nominee in the matching category.
-- A ballot can contain at most one nominee per category.
-- MongoDB transaction handling atomically redeems the voter code and stores the ballot.
-- A voter code cannot be reused.
+- Only an approved nominee belonging to the current election may be selected.
+- Quantity must be an integer from 1 to 100.
+- The backend normalises Kenyan mobile numbers and calculates `amountKes = quantity * 10`. Never trust a client-supplied amount.
+- A payment intent is stored before the external STK Push call.
+- A successful Daraja request response means only that the prompt was accepted for processing. It does not add votes.
+- The public payment reference is an unguessable UUID; `GET /api/payments/:paymentId` returns only its safe status, quantity, amount, nominee and M-PESA receipt.
+- Payment is credited only after a successful callback matches checkout request ID, expected amount, expected payer phone and a valid unique M-PESA receipt.
+- The payment state update, `votePurchases` insert and staff audit event are committed in one MongoDB transaction. Repeated callbacks cannot credit the same purchase twice.
+- Callback mismatches enter `review`, never `paid`. Failed or review payments do not count as votes.
+- Results sum only `votePurchases.quantity`; legacy `ballots` are excluded.
 
-The UI must show a final review/confirmation before submission, prevent accidental repeat submissions in the UI, and still rely on the backend for enforcement. Never rely on front-end disabling as a security control.
+The callback route is `POST /api/payments/mpesa/callback/:secret`. Its secret path component is generated from `MPESA_CALLBACK_SECRET` and must never be logged or exposed.
+
+`GET /api/admin/payments?status=all|pending|paid|failed|review` requires staff bearer authorization and returns masked payer numbers, amounts, nominee, vote quantity and M-PESA receipts for reconciliation.
 
 ### `GET /api/results`
 
@@ -291,20 +299,25 @@ Results are available only when `phase === "closed"`. The UI must not request, r
 
 ## 8. MongoDB data and election integrity
 
-The current server uses the MongoDB collections below:
+The current server uses these MongoDB collections:
 
-- `nominations`: nomination fields, `electionId`, approval status, and timestamps.
-- `voterTokens`: keyed token hash, election ID, issue timestamp, and redemption timestamp.
-- `ballots`: election ID, selected nominee/category pairs, and submission timestamp.
+- `nominations`: submitted nominations, optional consented profile image, category, election ID and review status.
+- `payments`: M-PESA purchase intents, payer phone, requested quantity, server-calculated KSh amount, Daraja checkout IDs, payment status and unique receipt.
+- `votePurchases`: immutable election-scoped vote credits created only after a verified successful payment callback; one document per paid purchase.
+- `adminEvents`: election changes, nomination decisions and safe payment-operation summaries.
+- `categories` and `elections`: configured category data and election phase.
+- `voterTokens` and `ballots`: retained legacy collections; no longer used for new voting and legacy ballots are excluded from current result totals.
 
-The server creates indexes for nomination lookup, unique voter-token hashes per election, and ballot election lookup. It uses MongoDB sessions and transactions when recording a vote.
+The server creates payment indexes for unique payment IDs, sparse unique Daraja checkout IDs and M-PESA receipts, per-election payment status, unique vote-purchase payment IDs, and nominee aggregation. It uses MongoDB transactions to change a payment to paid and credit votes exactly once.
 
 Rules:
 
-- Preserve election scoping. Every nomination, voter token, and ballot operation must use the configured `electionId`.
-- Never store the plaintext voter code in MongoDB.
-- Never place a voter identity or the plaintext code inside the ballot document.
-- Never add a shared voter identifier to ballot choices without an explicit privacy/security review.
+- Preserve election scoping across nominations, payments, vote purchases, results and administrative events.
+- Never count a purchase unless its payment record reached `paid` after callback validation.
+- Do not store an unverified browser success state as a vote.
+- Never log full payer phone numbers, consumer secrets, passkeys, callback secrets, access tokens, M-PESA receipts or payment callback payloads.
+- Paid voting is not anonymous: the payment record includes payer phone/receipt and vote-purchase record includes the nominee and quantity.
+- Do not claim one-person-one-vote. Users may buy multiple votes, including several transactions for the same nominee.
 - Do not remove transactions, uniqueness constraints, or phase checks to make a demo pass.
 - Do not reset, truncate, drop, or migrate live collections without a verified migration plan and explicit owner approval.
 - Do not add fake database records to make the public site appear populated.
@@ -344,15 +357,15 @@ For local development, use a local `.env` only if a dotenv loader is intentional
 
 This is a campus awards process that handles personal information and ballot records. Build privacy and security into the UI and do not make stronger promises than the implementation supports.
 
-- Do not describe the system as anonymous or guarantee anonymity. The current implementation separates token-redemption records and ballot choices, but operational timing, logs, database access, token distribution, and secret compromise can still create correlation risks.
-- Do not claim verified voter eligibility is automated. Eligibility depends on the awards team checking an authorised roster and securely issuing codes.
+- Do not describe the system as anonymous or guarantee anonymity. The current paid-voting implementation is not anonymous. Payment records contain payer phone number and receipt; separate vote-purchase records contain nominee and quantity. Do not claim anonymity or one-vote-per-person.
+- Do not claim verified voter eligibility or one-person-one-vote is automated. The current model lets a purchaser buy multiple votes, so the university must approve the pay-to-vote rules and anti-abuse limits.
 - Do not call the current admin-token mechanism institutional SSO or role-based identity management. It is a bearer-token staff gate.
-- Never place `AWARDS_ADMIN_TOKEN` or `VOTER_HASH_SECRET` in client-side JavaScript, HTML, CSS, public configuration, URLs, or browser storage.
+- Never place `AWARDS_ADMIN_TOKEN`, `VOTER_HASH_SECRET`, M-PESA consumer keys/secrets, passkeys or `MPESA_CALLBACK_SECRET` in client-side JavaScript, HTML, CSS, public configuration, URLs, or browser storage.
 - Send the admin token only in the `Authorization` header over HTTPS. Do not echo it in the UI or logs.
-- Never expose pending nominations, staff review actions, voter codes, or private configuration in public endpoints.
+- Never expose pending nominations, staff review actions, payer phone numbers, payment credentials, callback secrets or private configuration in public endpoints. The public payment status endpoint must return only the safe status and receipt data needed by the purchaser.
 - Continue escaping nomination content and validating it on the server. Frontend validation improves usability but does not replace server validation.
 - Do not add third-party analytics, trackers, advertising SDKs, or external script dependencies without explicit approval and a privacy review.
-- Avoid sending names, nomination reasons, ballot choices, voter codes, or secret values to third-party services.
+- Avoid sending names, nomination reasons, payer phone numbers, receipts, vote purchases, payment payloads or secret values to third-party services other than the required Daraja payment request.
 - Public nominee profile pages are permitted only for approved nominees once voting opens; they may show the nominee's name, affiliation, nomination summary and a photo only when separate photo-publication consent was recorded. Never include contact details or sensitive personal information.
 - Provide clear consent and privacy explanations at the point of collection.
 - Before a real campus election, the owner/university must confirm eligibility rules, code distribution, a privacy notice and lawful basis, retention/deletion, access control, backup/recovery, result review/certification, election dates, and tie rules. Consider review by the university's data-protection lead and an appropriate DPIA.
@@ -430,7 +443,7 @@ For UI changes, also verify:
 
 If browser automation or a real browser is unavailable, say so and provide the exact manual checks not completed. Do not claim visual/browser QA based only on reading CSS.
 
-Never run tests against production in a way that creates real nominations, redeems real voter codes, submits live ballots, changes a real phase, or modifies real university data. Use isolated test settings/data.
+Never run tests against production in a way that creates real nominations, initiates M-PESA STK pushes, creates purchases, credits votes, changes a real phase, or modifies live university data. Use isolated test settings/data and mocked provider responses.
 
 ## 13. Scrum delivery approach
 
@@ -528,9 +541,9 @@ The current implementation has moved beyond the initial single-page shell. Re-re
 - The public footer credits Isack Ochieng and links to the supplied portfolio and this project repository. Preserve the credit links unless the owner asks to change them.
 
 ### MongoDB bootstrap and source JSON
-- `data/award-categories.json` is the version-controlled source for the eleven configured award categories.
+- `data/award-categories.json` is the version-controlled source for the thirteen configured award categories.
 - `data/election.json` contains safe initial election metadata and the default initial phase. It contains no participant data or secrets.
-- MongoDB stores election documents in `elections`, category documents in `categories`, nominations in `nominations`, token hashes in `voterTokens`, ballots in `ballots`, and administrative events in `adminEvents`.
+- MongoDB stores election documents in `elections`, categories in `categories`, nominations in `nominations`, Daraja payment intents in `payments`, confirmed vote credits in `votePurchases`, and administrative events in `adminEvents`. `voterTokens` and `ballots` remain legacy collections and do not participate in current voting.
 - On startup, `connectToMongo` creates the required indexes and inserts the election/category bootstrap records when missing. It does not wipe existing nominations, codes, or ballots.
 - `npm run seed:db` runs `scripts/seed-mongo.js`. It requires a valid MONGODB_URI and preserves an existing election's phase; it updates the configured category labels/descriptions/order and creates the expected indexes.
 - The current election phase is persisted in MongoDB after bootstrap. AWARDS_PHASE only supplies the initial phase when the election record is first created. Subsequent authorised phase changes are made through the staff API and survive service restarts.
@@ -540,7 +553,7 @@ The current implementation has moved beyond the initial single-page shell. Re-re
 - `GET /api/admin/nominations?status=pending|approved|rejected` returns the selected review queue.
 - `POST /api/admin/nominations/:id/approve` approves a pending nomination.
 - `POST /api/admin/nominations/:id/reject` rejects a pending nomination.
-- `POST /api/admin/voter-tokens` creates one-time ballot codes and records a code-issuance event.
+- `GET /api/admin/payments?status=all|pending|paid|failed|review` returns protected, masked M-PESA transaction records for staff reconciliation.
 - `POST /api/admin/phase` changes the persisted election phase and records an administrative event.
 - Every route under /api/admin/ requires the AWARDS_ADMIN_TOKEN bearer credential.
 - The browser staff token is held only in page memory and is not saved to localStorage, sessionStorage, cookies, or a URL.\n- Approved nominees have public share pages at `/nominee/:id`; pages are unavailable before voting opens.\n- Optional nominee photos are stored as image binary data in the nomination document in MongoDB; publishing a submitted photo requires separate consent.\n- The social profile page returns server-rendered Open Graph and Twitter Card metadata and an image endpoint, so social crawlers receive actual nominee details and a preview image.\n- The public nominee list provides direct share links for WhatsApp, Facebook, X, LinkedIn and a native device share-sheet option. Instagram/TikTok support depends on OS share targets and is not guaranteed by a direct URL.
@@ -552,17 +565,17 @@ The current implementation has moved beyond the initial single-page shell. Re-re
 - Tests now cover the public and staff pages, phase controls, review/rejection, election isolation, code use, and results visibility. Do not claim they pass until CI or a local run confirms it.
 
 
-## 17. Paid-voting requirements (proposed, not yet implemented)
+## 17. Paid voting with M-PESA Daraja (current implementation)
 
 The product owner has proposed a price of KSh 10 per vote. Do not enable paid voting based only on a payment-initiation response or browser state.
 
-- Safaricom M-PESA Daraja STK Push is the proposed default provider, pending explicit owner confirmation.
-- Keep the existing one-time-code voting workflow active until a complete payment-backed voting flow is implemented, tested and configured.
-- The eventual flow must create a pending purchase record first, initiate payment server-side, and create vote records only after a verified provider callback/query confirms the exact amount and transaction.
-- Use idempotent callback processing, unique M-PESA receipt numbers, election-scoped purchases/votes, and an immutable payment event trail.
+- Safaricom M-PESA Daraja STK Push is the selected payment provider.
+- The old one-time-code endpoints return HTTP 410. Existing token and ballot collections are retained for historical preservation only.
+- The current flow creates a payment intent first, initiates STK Push server-side, and creates vote credits only after a successful callback matches the checkout ID, exact amount, payer phone and M-PESA receipt.
+- Use idempotent callback processing, unique M-PESA receipt numbers, election-scoped purchases/votes and an administrative payment event trail.
 - Store payment provider credentials only as Render environment variables; never put consumer keys, consumer secrets, passkeys, callback secrets, phone numbers, or receipts in Git or frontend code.
-- Show the price before the user commits, validate Kenyan mobile numbers, support pending/failed/cancelled/success states, and give a clear receipt/reference after confirmation.
-- Define whether a paid vote means one category selection for one nominee, how multi-vote quantities work, any per-person or per-number limits, duplicate-payment handling, settlement reconciliation and refunds before launch.
+- The public UI displays KSh 10 per vote, accepts a quantity from 1 to 100, validates Kenyan mobile numbers, shows pending/failed/paid/review states and displays the M-PESA receipt after confirmation.
+- One purchase targets one approved nominee and category. Multiple votes may be purchased in one payment; multiple separate purchases are allowed. The university must approve any future per-person or per-number limits, settlement reconciliation and refunds before launch.
 - Paid votes are not anonymous. Explain that payment records and nominee-directed votes may be operationally correlated; do not claim anonymity.
-- Never issue votes from the STK Push request acknowledgement. Only provider-confirmed success creates votes.
+- Never issue votes from the STK Push request acknowledgement. Only provider-confirmed success creates votes. Callback mismatch records are placed in `review` and add no votes.
 - Do not migrate or delete existing ballot/token collections until an explicit migration and reconciliation plan is approved.
