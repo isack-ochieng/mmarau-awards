@@ -14,4 +14,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
+      - name: Check JavaScript syntax
+        run: |
+          node --check server.js
+          node --check public/admin.js
+          node --check public/app.js
+      - name: Run API and workflow tests
+        run: npm test
