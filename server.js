@@ -95,7 +95,6 @@ function requireText(value, label, maxLength) {
   return value.trim();
 }
 
-function adminAuthorized(request, token) {
 export function normaliseKenyanPhone(value) {
   if (typeof value !== "string") throw Object.assign(new Error("Enter a Kenyan M-PESA phone number."), { status: 400 });
   let phone = value.trim().replace(/[\s()-]/g, "");
