@@ -318,6 +318,31 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       return sendJson(response, 200, await adminOverview());
     }
 
+    if (request.method === "GET" && pathname === "/api/admin/events") {
+      const records = database
+        ? await database.collection("adminEvents")
+          .find(
+            { electionId: settings.electionId },
+            { projection: { _id: 0, type: 1, from: 1, to: 1, count: 1, createdAt: 1 } }
+          )
+          .sort({ createdAt: -1 })
+          .limit(20)
+          .toArray()
+        : preview.events
+          .filter((event) => event.electionId === settings.electionId)
+          .slice(-20)
+          .reverse();
+
+      const events = records.map((event) => ({
+        type: event.type,
+        from: event.from || null,
+        to: event.to || null,
+        count: Number.isInteger(event.count) ? event.count : null,
+        createdAt: event.createdAt instanceof Date ? event.createdAt.toISOString() : event.createdAt || null
+      }));
+      return sendJson(response, 200, { events });
+    }
+
     if (request.method === "POST" && pathname === "/api/admin/phase") {
       const body = await readJson(request);
       const phase = String(body.phase || "").toLowerCase();
