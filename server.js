@@ -229,17 +229,13 @@ export function createApp({ database = null, mongoClient = null, settings = getS
   }
 
   async function getResults() {
-    const ballots = database
-      ? await database.collection("ballots").find({ electionId: settings.electionId }, { projection: { choices: 1 } }).toArray()
-      : preview.ballots.filter((ballot) => ballot.electionId === settings.electionId);
     const purchases = database
       ? await database.collection("votePurchases").find({ electionId: settings.electionId }, { projection: { nomineeId: 1, quantity: 1 } }).toArray()
       : preview.votePurchases.filter((purchase) => purchase.electionId === settings.electionId);
     const totals = new Map();
-    for (const ballot of ballots) {
-      for (const choice of ballot.choices) totals.set(choice.nomineeId, (totals.get(choice.nomineeId) || 0) + 1);
+    for (const purchase of purchases) {
+      totals.set(purchase.nomineeId, (totals.get(purchase.nomineeId) || 0) + purchase.quantity);
     }
-    for (const purchase of purchases) totals.set(purchase.nomineeId, (totals.get(purchase.nomineeId) || 0) + purchase.quantity);
     return (await approvedNominations())
       .map((nominee) => ({ ...nominee, votes: totals.get(nominee.id) || 0 }))
       .sort((a, b) => b.votes - a.votes || a.name.localeCompare(b.name));
