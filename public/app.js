@@ -42,6 +42,20 @@ function renderCategories() {
   ).join("");
 }
 
+function nomineeShareMarkup(nominee, category) {
+  const profilePath = nominee.shareUrl || ("/nominee/" + encodeURIComponent(nominee.id));
+  const profileUrl = new URL(profilePath, window.location.origin).href;
+  const shareText = "Vote for " + nominee.name + " in " + (category?.title || "MMU Awards") + " at Maasai Mara University.";
+  const payload = encodeURIComponent(shareText + " " + profileUrl);
+  const encodedUrl = encodeURIComponent(profileUrl);
+  return '<a href="https://wa.me/?text=' + payload + '" target="_blank" rel="noopener noreferrer">WhatsApp</a>' +
+    '<a href="https://www.facebook.com/sharer/sharer.php?u=' + encodedUrl + '" target="_blank" rel="noopener noreferrer">Facebook</a>' +
+    '<a href="https://twitter.com/intent/tweet?text=' + encodeURIComponent(shareText) + '&url=' + encodedUrl + '" target="_blank" rel="noopener noreferrer">X</a>' +
+    '<a href="https://www.linkedin.com/sharing/share-offsite/?url=' + encodedUrl + '" target="_blank" rel="noopener noreferrer">LinkedIn</a>' +
+    '<button type="button" data-native-share data-url="' + escapeHtml(profileUrl) + '" data-title="' + escapeHtml(nominee.name + " — " + (category?.title || "MMU Awards")) + '" data-text="' + escapeHtml(shareText) + '">More apps</button>' +
+    '<button type="button" data-copy-share data-url="' + escapeHtml(profileUrl) + '">Copy link</button>';
+}
+
 function renderNominees() {
   const wrap = $("#nominees-wrap");
   const grid = $("#nominee-grid");
@@ -50,10 +64,64 @@ function renderNominees() {
   if (!visible) return;
   grid.innerHTML = appState.nominees.map((nominee, index) => {
     const category = appState.categories.find((item) => item.id === nominee.category);
-    return '<article class="nominee-card"><span class="nominee-number">' + String(index + 1).padStart(2, "0") + '</span>' +
-      '<span class="nominee-star" aria-hidden="true">✦</span><h3>' + escapeHtml(nominee.name) + '</h3>' +
-      '<p>' + escapeHtml(nominee.affiliation) + '</p><div class="nominee-category">' + escapeHtml(category?.title || "MMU Awards") + '</div></article>';
+    const initials = String(nominee.name || "MMU").trim().split(/\\s+/).slice(0, 2).map((part) => part[0] || "").join("").toUpperCase();
+    const portrait = nominee.profileImageUrl
+      ? '<img src="' + escapeHtml(nominee.profileImageUrl) + '" alt="' + escapeHtml("Portrait of " + nominee.name) + '" loading="lazy">'
+      : '<span class="nominee-initials" aria-hidden="true">' + escapeHtml(initials) + '</span>';
+    return '<article class="nominee-card">' +
+      '<div class="nominee-card-portrait">' + portrait + '<span class="nominee-number">' + String(index + 1).padStart(2, "0") + '</span></div>' +
+      '<div class="nominee-card-copy"><span class="nominee-star" aria-hidden="true">✦</span>' +
+      '<h3>' + escapeHtml(nominee.name) + '</h3><p>' + escapeHtml(nominee.affiliation) + '</p>' +
+      '<div class="nominee-category">' + escapeHtml(category?.title || "MMU Awards") + '</div>' +
+      '<a class="nominee-profile-link" href="' + escapeHtml(nominee.shareUrl || ("/nominee/" + nominee.id)) + '">View nominee profile <span aria-hidden="true">↗</span></a>' +
+      '<details class="nominee-share-details"><summary>Share nominee</summary><div class="nominee-share-links">' + nomineeShareMarkup(nominee, category) + '</div><p class="nominee-share-message" role="status" aria-live="polite"></p></details>' +
+      '</div></article>';
   }).join("");
+}
+
+function optimiseNomineePhoto(file) {
+  if (!file) return Promise.resolve(null);
+  const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+  if (!allowedTypes.includes(file.type)) return Promise.reject(new Error("Choose a JPEG, PNG or WebP image."));
+  if (file.size > 8 * 1024 * 1024) return Promise.reject(new Error("The original photo must be 8 MB or smaller."));
+
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = async () => {
+      try {
+        URL.revokeObjectURL(objectUrl);
+        let scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
+        let quality = 0.84;
+        let blob = null;
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+          const context = canvas.getContext("2d");
+          if (!context) throw new Error("This browser could not prepare the photo.");
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          blob = await new Promise((done) => canvas.toBlob(done, "image/webp", quality));
+          if (!blob) throw new Error("This browser could not optimise the photo.");
+          if (blob.size <= 900 * 1024) break;
+          scale *= 0.82;
+          quality = Math.max(0.55, quality - 0.06);
+        }
+        if (!blob || blob.size > 900 * 1024) throw new Error("This photo could not be reduced below 900 KB. Choose a smaller image.");
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("The photo could not be read."));
+        reader.readAsDataURL(blob);
+      } catch (error) {
+        reject(error);
+      }
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("The selected photo could not be opened."));
+    };
+    image.src = objectUrl;
+  });
 }
 
 function renderNomination() {
@@ -147,6 +215,26 @@ async function renderResults() {
   }
 }
 
+$("#nominee-grid").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-native-share], [data-copy-share]");
+  if (!button) return;
+  const card = button.closest(".nominee-card");
+  const feedback = card?.querySelector(".nominee-share-message");
+  const url = button.dataset.url;
+  if (!url) return;
+  try {
+    if (button.hasAttribute("data-native-share") && navigator.share) {
+      await navigator.share({ title: button.dataset.title, text: button.dataset.text, url });
+      if (feedback) feedback.textContent = "Share options opened.";
+      return;
+    }
+    await navigator.clipboard.writeText(url);
+    if (feedback) feedback.textContent = "Nominee profile link copied.";
+  } catch (error) {
+    if (error.name !== "AbortError" && feedback) feedback.textContent = "Sharing is unavailable here. Copy the profile link from your browser address bar.";
+  }
+});
+
 function applyPhase() {
   const copy = phaseCopy[appState.phase] || phaseCopy.draft;
   $("#phase-label").textContent = copy.label;
@@ -171,16 +259,49 @@ async function refreshState() {
   applyPhase();
 }
 
+let nomineePhotoPreviewUrl = "";
+
+$("#nominee-photo").addEventListener("change", (event) => {
+  const file = event.currentTarget.files?.[0];
+  const preview = $("#nominee-photo-preview");
+  const image = $("#nominee-photo-preview-image");
+  if (nomineePhotoPreviewUrl) URL.revokeObjectURL(nomineePhotoPreviewUrl);
+  nomineePhotoPreviewUrl = "";
+  if (!file) {
+    preview.hidden = true;
+    image.removeAttribute("src");
+    return;
+  }
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024) {
+    event.currentTarget.value = "";
+    preview.hidden = true;
+    $("#nomination-message").textContent = "Choose a JPEG, PNG or WebP photo no larger than 8 MB.";
+    $("#nomination-message").className = "form-feedback error";
+    return;
+  }
+  nomineePhotoPreviewUrl = URL.createObjectURL(file);
+  image.src = nomineePhotoPreviewUrl;
+  preview.hidden = false;
+  $("#nomination-message").textContent = "Photo selected. Confirm that the nominee has permitted its publication.";
+  $("#nomination-message").className = "form-feedback";
+});
+
 $("#nomination-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   const button = form.querySelector('[type="submit"]');
   const message = $("#nomination-message");
   const values = new FormData(form);
+  const photoFile = values.get("photo");
   message.textContent = "";
   button.disabled = true;
   button.querySelector("span").textContent = "Sending nomination…";
   try {
+    const profileImageData = photoFile instanceof File && photoFile.size ? await optimiseNomineePhoto(photoFile) : null;
+    const publicProfileConsent = values.get("photoConsent") === "on";
+    if (profileImageData && !publicProfileConsent) {
+      throw new Error("Confirm that the nominee has permitted their photo to appear on a public, shareable profile.");
+    }
     const result = await requestJson("/api/nominations", {
       method: "POST",
       body: JSON.stringify({
@@ -188,13 +309,19 @@ $("#nomination-form").addEventListener("submit", async (event) => {
         name: values.get("name"),
         affiliation: values.get("affiliation"),
         reason: values.get("reason"),
-        consent: values.get("consent") === "on"
+        consent: values.get("consent") === "on",
+        publicProfileConsent,
+        profileImageData
       })
     });
     message.textContent = result.message;
     message.className = "form-feedback success";
     form.reset();
     $("#reason-count").textContent = "0";
+    $("#nominee-photo-preview").hidden = true;
+    $("#nominee-photo-preview-image").removeAttribute("src");
+    if (nomineePhotoPreviewUrl) URL.revokeObjectURL(nomineePhotoPreviewUrl);
+    nomineePhotoPreviewUrl = "";
   } catch (error) {
     message.textContent = error.message;
     message.className = "form-feedback error";
