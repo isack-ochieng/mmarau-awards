@@ -1,0 +1,56 @@
+:root {
+  color-scheme: light;
+  --gold:#c6a15b; --gold-light:#e8d9b8; --brick:#a43a32; --charcoal:#211f1b;
+  --ivory:#f7f1e5; --paper:#fffdf8; --muted:#786f64; --line:#e4dac8;
+  font-family:"Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;min-width:320px;min-height:100vh;color:#302823;background:var(--ivory)}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid #367b98;outline-offset:3px}
+.profile-header{height:82px;padding:0 max(5%,calc((100vw - 1180px)/2));display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);background:var(--paper)}
+.profile-brand{display:flex;align-items:center;gap:12px}
+.profile-brand img{width:48px;height:48px;object-fit:contain}
+.profile-brand span{display:grid}
+.profile-brand strong{font:400 21px Georgia,serif;letter-spacing:.1em}
+.profile-brand small{margin-top:3px;color:var(--brick);font-size:8px;font-weight:800;letter-spacing:.2em}
+.back-link{color:#75695d;font-size:11px;font-weight:800}
+.profile-main{width:min(1100px,90%);margin:0 auto;padding:72px 0 95px}
+.profile-kicker{display:flex;align-items:center;gap:10px;color:var(--brick);font-size:9px;font-weight:850;letter-spacing:.18em}
+.profile-kicker span{width:30px;height:1px;background:var(--gold-deep,var(--gold))}
+.profile-card{margin-top:20px;display:grid;grid-template-columns:minmax(300px,.8fr) minmax(0,1.2fr);background:var(--paper);border:1px solid var(--line);box-shadow:0 24px 65px rgba(43,33,24,.08)}
+.profile-portrait{position:relative;min-height:530px;background:#31251f}
+.profile-portrait img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.portrait-caption{position:absolute;bottom:0;left:0;right:0;padding:16px 20px;color:#f5e7c8;background:linear-gradient(transparent,rgba(22,18,15,.74));font-size:8px;font-weight:800;letter-spacing:.2em}
+.profile-copy{padding:clamp(30px,5vw,64px);display:flex;flex-direction:column;align-items:flex-start;justify-content:center}
+.profile-category{color:var(--brick);font-size:9px;font-weight:850;letter-spacing:.16em;text-transform:uppercase}
+.profile-copy h1{max-width:100%;margin:16px 0 7px;color:var(--charcoal);font:400 clamp(42px,5vw,66px)/.98 Georgia,serif;letter-spacing:-.045em;overflow-wrap:anywhere}
+.profile-affiliation{margin:0;color:var(--muted);font-size:13px;line-height:1.6}
+.profile-rule{width:100%;margin:26px 0 20px;display:flex;align-items:center;gap:10px;color:var(--gold)}
+.profile-rule:after{content:"";height:1px;flex:1;background:var(--line)}
+.profile-summary{margin:0;color:#51473d;font:400 19px/1.65 Georgia,serif;overflow-wrap:anywhere}
+.profile-note{max-width:440px;margin:15px 0 25px;color:var(--muted);font-size:11px;line-height:1.8}
+.profile-vote{min-height:49px;padding:0 18px;display:inline-flex;align-items:center;gap:30px;color:white;background:var(--brick);font-size:11px;font-weight:850}
+.profile-vote:hover{background:#792a26}
+.profile-share{width:100%;margin-top:33px;padding-top:20px;border-top:1px solid var(--line)}
+.profile-share>span{color:#8d806e;font-size:8px;font-weight:850;letter-spacing:.15em}
+.share-links{margin-top:12px;display:flex;flex-wrap:wrap;gap:7px}
+.share-links a,.share-links button{min-height:37px;padding:0 11px;display:inline-flex;align-items:center;border:1px solid var(--line);color:#51473d;background:#fffefa;font-size:10px;font-weight:750}
+.share-links a:hover,.share-links button:hover{border-color:var(--gold);background:#f7f0e2}
+#share-message{min-height:16px;margin:8px 0 0;color:var(--green,#28563f);font-size:10px}
+.profile-footer{min-height:66px;padding:17px max(5%,calc((100vw - 1180px)/2));display:flex;align-items:center;justify-content:space-between;gap:15px;color:#a99d90;background:var(--charcoal);font-size:9px;letter-spacing:.05em}
+.profile-footer a{color:var(--gold-light);font-weight:850}
+@media(max-width:760px){
+ .profile-header{height:72px;padding:0 5%}
+ .profile-brand img{width:42px;height:42px}
+ .profile-main{width:90%;padding:42px 0 60px}
+ .profile-card{grid-template-columns:1fr}
+ .profile-portrait{min-height:0;aspect-ratio:4/3}
+ .profile-copy{padding:28px 23px}
+ .profile-copy h1{font-size:clamp(39px,11vw,55px)}
+ .profile-summary{font-size:17px}
+ .profile-share{margin-top:25px}
+ .profile-footer{padding:17px 5%;align-items:flex-start;flex-direction:column;line-height:1.6}
+}
+@media(max-width:390px){.profile-header{padding:0 4%}.back-link{max-width:120px;font-size:10px;text-align:right}.profile-copy{padding:24px 18px}.share-links a,.share-links button{flex:1 1 auto;justify-content:center}}
