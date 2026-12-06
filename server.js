@@ -400,19 +400,30 @@ export function createApp({ database = null, mongoClient = null, settings = getS
   async function adminOverview() {
     const phase = await currentPhase();
     if (database) {
-      const [pending, approved, rejected, tokensIssued, tokensRedeemed, ballotsSubmitted] = await Promise.all([
+      const [
+        pending, approved, rejected, tokensIssued, tokensRedeemed, ballotsSubmitted,
+        pendingPayments, paidPayments, reviewPayments, failedPayments, voteTotals
+      ] = await Promise.all([
         database.collection("nominations").countDocuments({ electionId: settings.electionId, status: "pending" }),
         database.collection("nominations").countDocuments({ electionId: settings.electionId, status: "approved" }),
         database.collection("nominations").countDocuments({ electionId: settings.electionId, status: "rejected" }),
         database.collection("voterTokens").countDocuments({ electionId: settings.electionId }),
         database.collection("voterTokens").countDocuments({ electionId: settings.electionId, redeemedAt: { $ne: null } }),
-        database.collection("ballots").countDocuments({ electionId: settings.electionId })
+        database.collection("ballots").countDocuments({ electionId: settings.electionId }),
+        database.collection("payments").countDocuments({ electionId: settings.electionId, status: { $in: ["initiating", "pending"] } }),
+        database.collection("payments").countDocuments({ electionId: settings.electionId, status: "paid" }),
+        database.collection("payments").countDocuments({ electionId: settings.electionId, status: "review" }),
+        database.collection("payments").countDocuments({ electionId: settings.electionId, status: "failed" }),
+        database.collection("votePurchases").aggregate([
+          { $match: { electionId: settings.electionId } },
+          { $group: { _id: null, votes: { $sum: "$quantity" }, revenueKes: { $sum: "$amountKes" } } }
+        ]).toArray()
       ]);
       return {
         phase,
         electionId: settings.electionId,
         title: electionDefaults.title,
-        summary: { pending, approved, rejected, tokensIssued, tokensRedeemed, ballotsSubmitted }
+        summary: { pending, approved, rejected, tokensIssued, tokensRedeemed, ballotsSubmitted, pendingPayments, paidPayments, reviewPayments, failedPayments, paidVotes: voteTotals[0]?.votes || 0, revenueKes: voteTotals[0]?.revenueKes || 0 }
       };
     }
     const nominations = preview.nominations.filter((entry) => entry.electionId === settings.electionId);
@@ -699,12 +710,34 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       return sendJson(response, 200, await adminOverview());
     }
 
+    if (request.method === "GET" && pathname === "/api/admin/payments") {
+      if (!database) return sendJson(response, 503, { error: "Payment records require MongoDB." });
+      const filter = url.searchParams.get("status") || "all";
+      if (!["all", "pending", "paid", "failed", "review"].includes(filter)) {
+        return sendJson(response, 400, { error: "Invalid payment status filter." });
+      }
+      const query = { electionId: settings.electionId };
+      if (filter === "pending") query.status = { $in: ["initiating", "pending"] };
+      else if (filter !== "all") query.status = filter;
+      const records = await database.collection("payments")
+        .find(query, { projection: { _id: 0, paymentId: 1, status: 1, nomineeName: 1, category: 1, phoneNumber: 1, quantity: 1, amountKes: 1, mpesaReceiptNumber: 1, createdAt: 1, paidAt: 1, resultDescription: 1 } })
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .toArray();
+      return sendJson(response, 200, {
+        payments: records.map((entry) => ({
+          ...entry,
+          phoneNumber: entry.phoneNumber ? entry.phoneNumber.slice(0, 6) + "••••" + entry.phoneNumber.slice(-3) : null
+        }))
+      });
+    }
+
     if (request.method === "GET" && pathname === "/api/admin/events") {
       const records = database
         ? await database.collection("adminEvents")
           .find(
             { electionId: settings.electionId },
-            { projection: { _id: 0, type: 1, from: 1, to: 1, count: 1, createdAt: 1 } }
+            { projection: { _id: 0, type: 1, from: 1, to: 1, count: 1, quantity: 1, amountKes: 1, createdAt: 1 } }
           )
           .sort({ createdAt: -1 })
           .limit(20)
@@ -719,6 +752,8 @@ export function createApp({ database = null, mongoClient = null, settings = getS
         from: event.from || null,
         to: event.to || null,
         count: Number.isInteger(event.count) ? event.count : null,
+        quantity: Number.isInteger(event.quantity) ? event.quantity : null,
+        amountKes: Number.isInteger(event.amountKes) ? event.amountKes : null,
         createdAt: event.createdAt instanceof Date ? event.createdAt.toISOString() : event.createdAt || null
       }));
       return sendJson(response, 200, { events });
@@ -752,25 +787,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
     }
 
     if (request.method === "POST" && pathname === "/api/admin/voter-tokens") {
-      if (!settings.adminToken || (database && settings.voterHashSecret.length < 32)) {
-        return sendJson(response, 503, { error: "Configure the required voting secrets before issuing ballot codes." });
-      }
-      const body = await readJson(request);
-      const count = Number(body.count);
-      if (!Number.isInteger(count) || count < 1 || count > 100) {
-        return sendJson(response, 400, { error: "Generate between 1 and 100 ballot codes at a time." });
-      }
-      const tokens = Array.from({ length: count }, () => randomBytes(24).toString("base64url"));
-      const records = tokens.map((token) => ({
-        electionId: settings.electionId,
-        tokenHash: hashVoterToken(token),
-        redeemedAt: null,
-        issuedAt: new Date()
-      }));
-      if (database) await database.collection("voterTokens").insertMany(records);
-      else records.forEach((record) => preview.voterTokens.set(record.tokenHash, { redeemed: false }));
-      await recordAdminEvent({ type: "voter_codes_issued", count });
-      return sendJson(response, 201, { tokens });
+      return sendJson(response, 410, { error: "One-time voter codes are retired. Voting now uses confirmed M-PESA purchases." });
     }
 
     const reviewMatch = pathname.match(/^\/api\/admin\/nominations\/([a-f\d-]+)\/(approve|reject)$/i);
@@ -862,7 +879,13 @@ export async function connectToMongo(uri, settings = getSettings()) {
     database.collection("voterTokens").createIndex({ electionId: 1, redeemedAt: 1 }),
     database.collection("ballots").createIndex({ electionId: 1, submittedAt: 1 }),
     database.collection("categories").createIndex({ electionId: 1, categoryId: 1 }, { unique: true }),
-    database.collection("adminEvents").createIndex({ electionId: 1, createdAt: -1 })
+    database.collection("adminEvents").createIndex({ electionId: 1, createdAt: -1 }),
+    database.collection("payments").createIndex({ electionId: 1, paymentId: 1 }, { unique: true }),
+    database.collection("payments").createIndex({ electionId: 1, checkoutRequestId: 1 }, { unique: true, sparse: true }),
+    database.collection("payments").createIndex({ electionId: 1, mpesaReceiptNumber: 1 }, { unique: true, sparse: true }),
+    database.collection("payments").createIndex({ electionId: 1, status: 1, createdAt: -1 }),
+    database.collection("votePurchases").createIndex({ electionId: 1, paymentId: 1 }, { unique: true }),
+    database.collection("votePurchases").createIndex({ electionId: 1, nomineeId: 1 })
   ]);
 
   await database.collection("elections").updateOne(
