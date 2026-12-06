@@ -438,7 +438,13 @@ export function createApp({ database = null, mongoClient = null, settings = getS
         rejected: nominations.filter((entry) => entry.status === "rejected").length,
         tokensIssued: tokens.length,
         tokensRedeemed: tokens.filter((entry) => entry.redeemed).length,
-        ballotsSubmitted: preview.ballots.filter((entry) => entry.electionId === settings.electionId).length
+        ballotsSubmitted: preview.ballots.filter((entry) => entry.electionId === settings.electionId).length,
+        pendingPayments: [...preview.payments.values()].filter((entry) => ["initiating", "pending"].includes(entry.status)).length,
+        paidPayments: [...preview.payments.values()].filter((entry) => entry.status === "paid").length,
+        reviewPayments: [...preview.payments.values()].filter((entry) => entry.status === "review").length,
+        failedPayments: [...preview.payments.values()].filter((entry) => entry.status === "failed").length,
+        paidVotes: preview.votePurchases.reduce((sum, entry) => sum + entry.quantity, 0),
+        revenueKes: preview.votePurchases.reduce((sum, entry) => sum + entry.amountKes, 0)
       }
     };
   }
