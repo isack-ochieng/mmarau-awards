@@ -14,8 +14,8 @@ const phaseLabels = {
 
 const activityLabels = {
   phase_changed: "Election phase updated",
-  nomination_approved: "A nomination was approved",
-  nomination_rejected: "A nomination was declined",
+  nomination_approved: "Nomination review",
+  nomination_rejected: "Nomination review",
   voter_codes_issued: "A ballot-code batch was issued"
 };
 
@@ -377,7 +377,7 @@ $("#code-form").addEventListener("submit", async (event) => {
     $("#code-output-panel").hidden = false;
     message("#code-message", data.tokens.length + " codes generated. Copy them now and distribute them securely.", "success");
     await Promise.all([refreshOverview(), loadActivity()]);
-    $("#code-output-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    $("#code-output-panel").scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
   } catch (error) {
     message("#code-message", error.message, "error");
   } finally {
