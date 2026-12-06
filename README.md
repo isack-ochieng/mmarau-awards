@@ -80,6 +80,7 @@ The JSON source files in `data/` are version-controlled configuration, not expor
 Staff endpoints require `Authorization: Bearer <AWARDS_ADMIN_TOKEN>`:
 
 - `GET /api/admin/overview`
+- `GET /api/admin/events` — latest safe summary of staff actions; excludes ballot codes and ballot choices
 - `GET /api/admin/nominations?status=pending|approved|rejected`
 - `POST /api/admin/nominations/:id/approve`
 - `POST /api/admin/nominations/:id/reject`
@@ -89,7 +90,7 @@ Staff endpoints require `Authorization: Bearer <AWARDS_ADMIN_TOKEN>`:
 ## Election operation
 
 1. Confirm the authorised eligibility source, election dates, category rules, privacy notice, and approval process with the university.
-2. Keep the election in `draft\ while configuration and rehearsals are underway.
+2. Keep the election in `draft` while configuration and rehearsals are underway.
 3. Move to `nominations` when nominations are officially authorised.
 4. Review and approve nominations using the staff workspace.
 5. Verify the eligible campus roster outside this application, then issue one-time codes through the staff workspace and distribute them securely.
