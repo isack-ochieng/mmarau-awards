@@ -96,14 +96,14 @@ Staff endpoints require `Authorization: Bearer <AWARDS_ADMIN_TOKEN>`:
 - `GET /api/admin/nominations?status=pending|approved|rejected`
 - `POST /api/admin/nominations/:id/approve`
 - `POST /api/admin/nominations/:id/reject`
-- `GET /api/admin/payments?status=all|pending|paid|failed|review`
+- `GET /api/admin/payments?status=all|pending|paid|failed|review`\n- `POST /api/admin/payments/:paymentId/reconcile` — staff-only reconciliation of a payment in `review` after checking M-PESA records
 - `POST /api/admin/phase` with `{"phase":"nominations"}`
 
 ## Paid voting with M-PESA Daraja
 
 Voting is priced at **KSh 10 per vote**. A voter chooses one approved nominee in a category, chooses a quantity from 1 to 100 for a single payment, and enters the Kenyan M-PESA number that should receive the STK Push. Multiple purchases are allowed; each purchase is tied to one nominee.
 
-The server calculates the amount as `quantity × 10`; it does not trust an amount supplied by the browser. It creates a pending payment record, obtains a Daraja OAuth token, and sends an STK Push request. The browser generates a purchase idempotency key; repeated submissions with that key return the existing payment instead of sending another STK prompt. The public UI polls the payment reference for its final state.
+The server calculates the amount as `quantity × 10`; it does not trust an amount supplied by the browser. It creates a pending payment record, obtains a Daraja OAuth token, and sends an STK Push request. The browser generates a purchase idempotency key; repeated submissions with that key return the existing payment instead of sending another STK prompt. The public UI polls the payment reference for its final state. Repeated checkout requests carry the same UUID idempotency key, and the server prevents more than one active STK request for the same payer number. A pending or review-required payment must be resolved before another payment is initiated from that number.
 
 The callback URL is generated from `PUBLIC_BASE_URL` and `MPESA_CALLBACK_SECRET`:
 
@@ -113,7 +113,7 @@ https://mmarau-awards.onrender.com/api/payments/mpesa/callback/<MPESA_CALLBACK_S
 
 No callback URL registration step is required by this application: the URL is included in each STK Push request. It must be publicly reachable over HTTPS.
 
-**A successful STK Push initiation is not a successful payment.** The application credits votes only after a Daraja callback indicates success and the callback's checkout request ID, amount, payer phone number and M-PESA receipt match the pending payment. Payment status update, vote-purchase insertion and audit event are committed in one MongoDB transaction. Duplicate callbacks do not credit the same purchase twice. Failed or mismatched callbacks never add votes; mismatches enter `review`. If the STK Push network outcome is uncertain, the purchase is also put into `review` and the UI tells the voter not to retry, to avoid an accidental duplicate charge.
+**A successful STK Push initiation is not a successful payment.** The application credits votes only after a Daraja callback indicates success and the callback's checkout request ID, amount, payer phone number and M-PESA receipt match the pending payment. Payment status update, vote-purchase insertion and audit event are committed in one MongoDB transaction. Duplicate callbacks do not credit the same purchase twice. Failed or mismatched callbacks never add votes; mismatches enter `review`. If the STK Push network outcome is uncertain, the purchase is also put into `review` and the UI tells the voter not to retry, to avoid an accidental duplicate charge. Staff can reconcile a review case from the admin workspace after checking the M-PESA business statement; confirming it as paid requires the verified receipt and a written verification note.
 
 The existing `/api/votes` and `/api/admin/voter-tokens` routes now return HTTP 410. Old token and ballot documents remain in MongoDB for historical preservation but are no longer accepted or counted in current results.
 
@@ -135,7 +135,7 @@ Paid voting is not anonymous: the payment record contains the payer's M-PESA num
 2. Keep the election in `draft` while configuration and rehearsals are underway.
 3. Move to `nominations` when nominations are officially authorised.
 4. Review and approve nominations using the staff workspace.
-5. Configure the approved M-PESA PayBill or Buy Goods STK Push credentials, callback secret, price and reconciliation/refund process.
+5. Configure the approved M-PESA PayBill or Buy Goods STK Push credentials, callback secret, price and reconciliation/refund process. Test with Safaricom sandbox before switching the service to live credentials.
 6. Move to `voting` when nominees, payment configuration and university authorisation are confirmed. Purchasers may buy multiple votes for an approved nominee at KSh 10 each.
 7. Move to `closed` when voting ends. Results become publicly available only then.
 
