@@ -291,15 +291,27 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       TransactionDesc: "MMU Awards"
     };
     const accessToken = await getMpesaAccessToken();
-    const response = await fetch(base + "/mpesa/stkpush/v1/processrequest", {
-      method: "POST",
-      headers: { authorization: "Bearer " + accessToken, "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(20000)
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok || result.ResponseCode !== "0" || !result.CheckoutRequestID) {
-      throw new Error(String(result.errorMessage || result.ResponseDescription || "M-PESA could not start the payment request.").slice(0, 220));
+    let response;
+    try {
+      response = await fetch(base + "/mpesa/stkpush/v1/processrequest", {
+        method: "POST",
+        headers: { authorization: "Bearer " + accessToken, "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(20000)
+      });
+    } catch (error) {
+      throw Object.assign(
+        new Error("M-PESA did not return a response. The payment request outcome is unknown; do not submit another purchase."),
+        { paymentOutcomeUnknown: true, cause: error }
+      );
+    }
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result || result.ResponseCode !== "0" || !result.CheckoutRequestID) {
+      const explicitRejection = Boolean(result?.ResponseCode && result.ResponseCode !== "0");
+      throw Object.assign(
+        new Error(String(result?.errorMessage || result?.ResponseDescription || "M-PESA could not confirm whether the payment request was accepted.").slice(0, 220)),
+        { paymentOutcomeUnknown: !explicitRejection }
+      );
     }
     return result;
   }
@@ -574,6 +586,28 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       if (!database) return sendJson(response, 503, { error: "Paid voting requires persistent MongoDB storage." });
       if (!darajaReady(settings)) return sendJson(response, 503, { error: "M-PESA payments are not configured yet. Please contact the awards team." });
       const body = await readJson(request);
+      const idempotencyKey = requireText(body.idempotencyKey, "Purchase request reference", 64);
+      if (!/^[a-f0-9-]{36}$/i.test(idempotencyKey)) {
+        return sendJson(response, 400, { error: "Refresh the checkout and try again." });
+      }
+      const existing = await database.collection("payments").findOne({
+        electionId: settings.electionId,
+        idempotencyKey
+      });
+      if (existing) {
+        return sendJson(response, 202, {
+          paymentId: existing.paymentId,
+          status: existing.status,
+          quantity: existing.quantity,
+          amountKes: existing.amountKes,
+          nomineeName: existing.nomineeName,
+          message: existing.status === "paid" ? "This purchase has already been confirmed." :
+            existing.status === "failed" ? "The previous M-PESA request was rejected. You can start a new purchase." :
+            existing.status === "review" ? "The previous M-PESA request needs reconciliation. Do not pay again for this purchase." :
+            "This purchase request already exists. Check your phone and payment status; no second STK prompt has been sent."
+        });
+      }
+
       const nomineeId = requireText(body.nomineeId, "Nominee", 64);
       if (!ObjectId.isValid(nomineeId)) return sendJson(response, 400, { error: "Choose a valid approved nominee." });
       const nominee = await database.collection("nominations").findOne({
@@ -589,8 +623,9 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       const phoneNumber = normaliseKenyanPhone(body.phoneNumber);
       const amountKes = quantity * votePriceKes;
       const paymentId = randomUUID();
-      await database.collection("payments").insertOne({
+      const payment = {
         paymentId,
+        idempotencyKey,
         electionId: settings.electionId,
         nomineeId: nominee._id.toString(),
         nomineeName: nominee.name,
@@ -602,7 +637,26 @@ export function createApp({ database = null, mongoClient = null, settings = getS
         status: "initiating",
         createdAt: new Date(),
         updatedAt: new Date()
-      });
+      };
+      try {
+        await database.collection("payments").insertOne(payment);
+      } catch (error) {
+        if (error.code === 11000) {
+          const concurrent = await database.collection("payments").findOne({ electionId: settings.electionId, idempotencyKey });
+          if (concurrent) {
+            return sendJson(response, 202, {
+              paymentId: concurrent.paymentId,
+              status: concurrent.status,
+              quantity: concurrent.quantity,
+              amountKes: concurrent.amountKes,
+              nomineeName: concurrent.nomineeName,
+              message: "This purchase request already exists. No second STK prompt has been sent."
+            });
+          }
+        }
+        throw error;
+      }
+
       try {
         const stk = await initiateMpesaPayment({ paymentId, phoneNumber, quantity, amountKes });
         await database.collection("payments").updateOne(
@@ -620,11 +674,32 @@ export function createApp({ database = null, mongoClient = null, settings = getS
           message: "M-PESA prompt sent. Check your phone and enter your PIN to complete payment."
         });
       } catch (error) {
+        const uncertain = error.paymentOutcomeUnknown === true;
+        const nextStatus = uncertain ? "review" : "failed";
         await database.collection("payments").updateOne(
           { paymentId, status: "initiating" },
-          { $set: { status: "failed", resultDescription: String(error.message || "M-PESA request failed.").slice(0, 220), updatedAt: new Date(), failedAt: new Date() } }
+          { $set: {
+            status: nextStatus,
+            resultDescription: String(error.message || "M-PESA request could not be completed.").slice(0, 220),
+            updatedAt: new Date(),
+            ...(uncertain ? { reviewRequiredAt: new Date() } : { failedAt: new Date() })
+          } }
         );
-        throw Object.assign(new Error("M-PESA could not initiate this payment. Check the phone number and try again."), { status: 502 });
+        await recordAdminEvent({
+          type: uncertain ? "mpesa_payment_review" : "mpesa_payment_failed",
+          paymentId,
+          reason: uncertain ? "stk_request_outcome_unknown" : "stk_request_rejected"
+        });
+        return sendJson(response, 202, {
+          paymentId,
+          status: nextStatus,
+          quantity,
+          amountKes,
+          nomineeName: nominee.name,
+          message: uncertain
+            ? "We could not confirm whether M-PESA accepted this request. Do not pay again yet; the awards team must reconcile this purchase."
+            : "M-PESA rejected the payment request. No votes were added. You may start a new purchase."
+        });
       }
     }
 
@@ -892,6 +967,7 @@ export async function connectToMongo(uri, settings = getSettings()) {
     database.collection("categories").createIndex({ electionId: 1, categoryId: 1 }, { unique: true }),
     database.collection("adminEvents").createIndex({ electionId: 1, createdAt: -1 }),
     database.collection("payments").createIndex({ paymentId: 1 }, { unique: true }),
+    database.collection("payments").createIndex({ idempotencyKey: 1 }, { unique: true, sparse: true }),
     database.collection("payments").createIndex({ checkoutRequestId: 1 }, { unique: true, sparse: true }),
     database.collection("payments").createIndex({ mpesaReceiptNumber: 1 }, { unique: true, sparse: true }),
     database.collection("payments").createIndex({ electionId: 1, status: 1, createdAt: -1 }),
