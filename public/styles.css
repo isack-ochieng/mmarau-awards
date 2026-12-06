@@ -481,7 +481,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .nominee-share-links { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 5px; }
 .nominee-share-links a, .nominee-share-links button {
   min-height: 29px; padding: 0 8px; border: 1px solid var(--line); display: inline-flex; align-items: center;
-  color: #5d5247; background: #fffefa; font: 750 8px/1.2 inherit; cursor: pointer;
+  color: #5d5247; background: #fffefa; font-size: 8px; font-weight: 750; line-height: 1.2; cursor: pointer;
 }
 .nominee-share-links a:hover, .nominee-share-links button:hover { border-color: var(--gold); background: #f7f0e2; }
 .nominee-share-message { min-height: 13px; margin: 6px 0 0; color: var(--green); font-size: 8px; line-height: 1.5; }
