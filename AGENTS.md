@@ -157,7 +157,7 @@ The agent may improve the arrangement, but should consider this information arch
 
 1. **Ceremony masthead:** MMU Awards identity, edition/year only when confirmed, concise university attribution, clear navigation, and phase-aware primary action.
 2. **Ceremonial hero:** distinctive event title and strong editorial statement, a real visual focal point (approved university imagery, original graphic composition, trophy/medallion artwork, or a carefully designed CSS/SVG treatment), and an obvious next action.
-3. **Awards overview:** the eight approved categories presented with visual hierarchy and category-specific descriptions.
+3. **Awards overview:** the eleven configured categories presented with visual hierarchy and category-specific descriptions.
 4. **How it works:** concise explanation of nomination, review, nominee announcement, voting, and results.
 5. **Nomination experience:** focused and trustworthy form, clear consent requirement, useful validation, and confirmation/error feedback.
 6. **Nominee showcase:** approved nominees only; never expose pending submissions. Present nominees clearly and consistently when the election reaches the voting phase.
@@ -170,7 +170,7 @@ This is a design guide, not a requirement to display every section simultaneousl
 
 ## 6. Awards categories and content integrity
 
-The current backend defines eight category IDs and labels. Keep these identifiers stable because the frontend and stored nominations depend on them:
+The current backend defines eleven category IDs and labels. Keep these identifiers stable because the frontend and stored nominations depend on them:
 
 | ID | Current display name |
 | --- | --- |
@@ -181,7 +181,7 @@ The current backend defines eight category IDs and labels. Keep these identifier
 | `club` | Best Club or Society |
 | `support` | Most Supportive Staff Member |
 | `sports` | Sports Personality of the Year |
-| `rising-star` | Rising Star |
+| `rising-star` | Rising Star |\n| `fashionista` | Fashionista of the Year |\n| `content-creator` | Content Creator of the Year |\n| `most-impactful-club` | Most Impactful Club |
 
 You may improve presentation and copy, but do not silently change IDs, remove a category, or invent additional official categories. Any category change must be treated as a product/data decision and checked against existing MongoDB records and the owner’s approval.
 
@@ -353,7 +353,7 @@ This is a campus awards process that handles personal information and ballot rec
 - Continue escaping nomination content and validating it on the server. Frontend validation improves usability but does not replace server validation.
 - Do not add third-party analytics, trackers, advertising SDKs, or external script dependencies without explicit approval and a privacy review.
 - Avoid sending names, nomination reasons, ballot choices, voter codes, or secret values to third-party services.
-- Do not create public nominee profile pages with contact details or sensitive personal information.
+- Public nominee profile pages are permitted only for approved nominees once voting opens; they may show the nominee's name, affiliation, nomination summary and a photo only when separate photo-publication consent was recorded. Never include contact details or sensitive personal information.
 - Provide clear consent and privacy explanations at the point of collection.
 - Before a real campus election, the owner/university must confirm eligibility rules, code distribution, a privacy notice and lawful basis, retention/deletion, access control, backup/recovery, result review/certification, election dates, and tie rules. Consider review by the university's data-protection lead and an appropriate DPIA.
 
@@ -528,7 +528,7 @@ The current implementation has moved beyond the initial single-page shell. Re-re
 - The public footer credits Isack Ochieng and links to the supplied portfolio and this project repository. Preserve the credit links unless the owner asks to change them.
 
 ### MongoDB bootstrap and source JSON
-- `data/award-categories.json` is the version-controlled source for the eight award categories.
+- `data/award-categories.json` is the version-controlled source for the eleven configured award categories.
 - `data/election.json` contains safe initial election metadata and the default initial phase. It contains no participant data or secrets.
 - MongoDB stores election documents in `elections`, category documents in `categories`, nominations in `nominations`, token hashes in `voterTokens`, ballots in `ballots`, and administrative events in `adminEvents`.
 - On startup, `connectToMongo` creates the required indexes and inserts the election/category bootstrap records when missing. It does not wipe existing nominations, codes, or ballots.
@@ -543,10 +543,26 @@ The current implementation has moved beyond the initial single-page shell. Re-re
 - `POST /api/admin/voter-tokens` creates one-time ballot codes and records a code-issuance event.
 - `POST /api/admin/phase` changes the persisted election phase and records an administrative event.
 - Every route under /api/admin/ requires the AWARDS_ADMIN_TOKEN bearer credential.
-- The browser staff token is held only in page memory and is not saved to localStorage, sessionStorage, cookies, or a URL.
+- The browser staff token is held only in page memory and is not saved to localStorage, sessionStorage, cookies, or a URL.\n- Approved nominees have public share pages at `/nominee/:id`; pages are unavailable before voting opens.\n- Optional nominee photos are stored as image binary data in the nomination document in MongoDB; publishing a submitted photo requires separate consent.\n- The social profile page returns server-rendered Open Graph and Twitter Card metadata and an image endpoint, so social crawlers receive actual nominee details and a preview image.\n- The public nominee list provides direct share links for WhatsApp, Facebook, X, LinkedIn and a native device share-sheet option. Instagram/TikTok support depends on OS share targets and is not guaranteed by a direct URL.
 
 ### Operations and CI
 - Configure Render's health check path as `/api/health` when using Render's health-check setting. The endpoint returns HTTP 200 only when the process has a connected MongoDB database; preview storage is reported as degraded.
 - Render continues to use `npm install` and `npm start`. No frontend build is required.
 - `.github/workflows/ci.yml` runs `npm ci` and `npm test` for pushes and pull requests targeting main.
 - Tests now cover the public and staff pages, phase controls, review/rejection, election isolation, code use, and results visibility. Do not claim they pass until CI or a local run confirms it.
+
+
+## 17. Paid-voting requirements (proposed, not yet implemented)
+
+The product owner has proposed a price of KSh 10 per vote. Do not enable paid voting based only on a payment-initiation response or browser state.
+
+- Safaricom M-PESA Daraja STK Push is the proposed default provider, pending explicit owner confirmation.
+- Keep the existing one-time-code voting workflow active until a complete payment-backed voting flow is implemented, tested and configured.
+- The eventual flow must create a pending purchase record first, initiate payment server-side, and create vote records only after a verified provider callback/query confirms the exact amount and transaction.
+- Use idempotent callback processing, unique M-PESA receipt numbers, election-scoped purchases/votes, and an immutable payment event trail.
+- Store payment provider credentials only as Render environment variables; never put consumer keys, consumer secrets, passkeys, callback secrets, phone numbers, or receipts in Git or frontend code.
+- Show the price before the user commits, validate Kenyan mobile numbers, support pending/failed/cancelled/success states, and give a clear receipt/reference after confirmation.
+- Define whether a paid vote means one category selection for one nominee, how multi-vote quantities work, any per-person or per-number limits, duplicate-payment handling, settlement reconciliation and refunds before launch.
+- Paid votes are not anonymous. Explain that payment records and nominee-directed votes may be operationally correlated; do not claim anonymity.
+- Never issue votes from the STK Push request acknowledgement. Only provider-confirmed success creates votes.
+- Do not migrate or delete existing ballot/token collections until an explicit migration and reconciliation plan is approved.
