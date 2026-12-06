@@ -302,10 +302,12 @@ export function createApp({ database = null, mongoClient = null, settings = getS
 
     const awardCategories = await currentCategories();
     const category = awardCategories.find((item) => item.id === nominee.category);
-    const profileUrl = settings.publicBaseUrl + "/nominee/" + encodeURIComponent(id);
-    const imageUrl = profileImageBuffer(nominee.profileImage)
-      ? settings.publicBaseUrl + "/media/nominees/" + encodeURIComponent(id)
-      : settings.publicBaseUrl + "/mmarau-logo.png";
+    const publicBaseUrl = settings.publicBaseUrl || "https://mmarau-awards.onrender.com";
+    const hasProfileImage = Boolean(profileImageBuffer(nominee.profileImage));
+    const profileUrl = publicBaseUrl + "/nominee/" + encodeURIComponent(id);
+    const imageUrl = hasProfileImage
+      ? publicBaseUrl + "/media/nominees/" + encodeURIComponent(id)
+      : publicBaseUrl + "/mmarau-logo.png";
     const title = nominee.name + " — " + (category?.title || "MMU Awards");
     const description = (nominee.affiliation || "Maasai Mara University") + ". " +
       String(nominee.reason || "Recognised in the MMU Awards.").slice(0, 180);
@@ -316,8 +318,8 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       "{{OG_DESCRIPTION}}": escapeHtml(description),
       "{{CANONICAL_URL}}": escapeHtml(profileUrl),
       "{{OG_IMAGE}}": escapeHtml(imageUrl),
-      "{{NOMINEE_IMAGE}}": escapeHtml(profileImageBuffer(nominee.profileImage) ? "/media/nominees/" + id : "/mmarau-logo.png"),
-      "{{NOMINEE_ALT}}": escapeHtml("Portrait of " + nominee.name),
+      "{{NOMINEE_IMAGE}}": escapeHtml(hasProfileImage ? "/media/nominees/" + id : "/mmarau-logo.png"),
+      "{{NOMINEE_ALT}}": escapeHtml(hasProfileImage ? "Portrait of " + nominee.name : "Maasai Mara University emblem"),
       "{{NOMINEE_NAME}}": escapeHtml(nominee.name),
       "{{NOMINEE_AFFILIATION}}": escapeHtml(nominee.affiliation || ""),
       "{{CATEGORY_TITLE}}": escapeHtml(category?.title || "MMU Awards"),
