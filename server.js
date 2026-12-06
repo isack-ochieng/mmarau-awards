@@ -271,7 +271,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
     return cachedMpesaToken;
   }
 
-  async function initiateMpesaPayment({ paymentId, phoneNumber, quantity, amountKes }) {
+  async function initiateMpesaPayment({ paymentId, accountReference, phoneNumber, quantity, amountKes }) {
     const base = settings.mpesaEnvironment === "sandbox" ? "https://sandbox.safaricom.co.ke" : "https://api.safaricom.co.ke";
     const timestamp = darajaTimestamp();
     const password = Buffer.from(settings.mpesaShortcode + settings.mpesaPasskey + timestamp).toString("base64");
@@ -287,7 +287,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       PartyB: settings.mpesaShortcode,
       PhoneNumber: phoneNumber,
       CallBackURL: callbackUrl,
-      AccountReference: "MMUA" + paymentId.replace(/-/g, "").slice(0, 8).toUpperCase(),
+      AccountReference: accountReference,
       TransactionDesc: "MMU Awards"
     };
     const accessToken = await getMpesaAccessToken();
@@ -623,9 +623,11 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       const phoneNumber = normaliseKenyanPhone(body.phoneNumber);
       const amountKes = quantity * votePriceKes;
       const paymentId = randomUUID();
+      const accountReference = "MMUA" + paymentId.replace(/-/g, "").slice(0, 8).toUpperCase();
       const payment = {
         paymentId,
         idempotencyKey,
+        accountReference,
         electionId: settings.electionId,
         nomineeId: nominee._id.toString(),
         nomineeName: nominee.name,
@@ -658,7 +660,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       }
 
       try {
-        const stk = await initiateMpesaPayment({ paymentId, phoneNumber, quantity, amountKes });
+        const stk = await initiateMpesaPayment({ paymentId, accountReference, phoneNumber, quantity, amountKes });
         await database.collection("payments").updateOne(
           { paymentId, status: "initiating" },
           { $set: {
@@ -796,6 +798,93 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       return sendJson(response, 200, await adminOverview());
     }
 
+    const reconcilePaymentMatch = pathname.match(new RegExp("^/api/admin/payments/([a-f0-9-]{36})/reconcile$"));
+    if (request.method === "POST" && reconcilePaymentMatch) {
+      if (!database || !mongoClient) return sendJson(response, 503, { error: "Payment reconciliation requires MongoDB." });
+      const body = await readJson(request);
+      const paymentId = reconcilePaymentMatch[1];
+      const decision = String(body.decision || "").toLowerCase();
+      const note = requireText(body.note, "Reconciliation note", 500);
+      if (!["paid", "failed"].includes(decision)) return sendJson(response, 400, { error: "Choose confirm paid or mark not paid." });
+      const payment = await database.collection("payments").findOne({
+        electionId: settings.electionId,
+        paymentId,
+        status: "review"
+      });
+      if (!payment) return sendJson(response, 404, { error: "A payment awaiting review was not found." });
+
+      if (decision === "paid") {
+        const receipt = requireText(body.mpesaReceiptNumber, "M-PESA receipt", 20).toUpperCase();
+        if (!/^[A-Z0-9]{8,20}$/.test(receipt)) {
+          return sendJson(response, 400, { error: "Enter the exact M-PESA receipt from the verified transaction record." });
+        }
+        const session = mongoClient.startSession();
+        try {
+          await session.withTransaction(async () => {
+            const updated = await database.collection("payments").updateOne(
+              { _id: payment._id, status: "review" },
+              { $set: {
+                status: "paid",
+                mpesaReceiptNumber: receipt,
+                paidAt: new Date(),
+                settlementSource: "manual_reconciliation",
+                manualReconciliationNote: note,
+                manuallyReconciledAt: new Date(),
+                updatedAt: new Date()
+              } },
+              { session }
+            );
+            if (updated.modifiedCount !== 1) {
+              throw Object.assign(new Error("This payment has already been resolved."), { status: 409 });
+            }
+            await database.collection("votePurchases").insertOne({
+              electionId: settings.electionId,
+              paymentId: payment.paymentId,
+              nomineeId: payment.nomineeId,
+              category: payment.category,
+              quantity: payment.quantity,
+              amountKes: payment.amountKes,
+              mpesaReceiptNumber: receipt,
+              settlementSource: "manual_reconciliation",
+              createdAt: new Date()
+            }, { session });
+            await database.collection("adminEvents").insertOne({
+              electionId: settings.electionId,
+              type: "mpesa_payment_manually_confirmed",
+              paymentId: payment.paymentId,
+              quantity: payment.quantity,
+              amountKes: payment.amountKes,
+              createdAt: new Date()
+            }, { session });
+          });
+        } catch (error) {
+          if (error.code === 11000) return sendJson(response, 409, { error: "That M-PESA receipt has already been used for another purchase." });
+          throw error;
+        } finally {
+          await session.endSession();
+        }
+        return sendJson(response, 200, { message: "Payment manually reconciled as paid. The purchase votes have been credited once." });
+      }
+
+      const updated = await database.collection("payments").updateOne(
+        { _id: payment._id, status: "review" },
+        { $set: {
+          status: "failed",
+          settlementSource: "manual_reconciliation",
+          manualReconciliationNote: note,
+          manuallyReconciledAt: new Date(),
+          updatedAt: new Date(),
+          failedAt: new Date()
+        } }
+      );
+      if (updated.modifiedCount !== 1) return sendJson(response, 409, { error: "This payment has already been resolved." });
+      await recordAdminEvent({
+        type: "mpesa_payment_manually_declined",
+        paymentId: payment.paymentId
+      });
+      return sendJson(response, 200, { message: "Payment marked as not received. No votes were credited." });
+    }
+
     if (request.method === "GET" && pathname === "/api/admin/payments") {
       if (!database) return sendJson(response, 503, { error: "Payment records require MongoDB." });
       const filter = url.searchParams.get("status") || "all";
@@ -806,7 +895,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       if (filter === "pending") query.status = { $in: ["initiating", "pending"] };
       else if (filter !== "all") query.status = filter;
       const records = await database.collection("payments")
-        .find(query, { projection: { _id: 0, paymentId: 1, status: 1, nomineeName: 1, category: 1, phoneNumber: 1, quantity: 1, amountKes: 1, mpesaReceiptNumber: 1, createdAt: 1, paidAt: 1, resultDescription: 1 } })
+        .find(query, { projection: { _id: 0, paymentId: 1, accountReference: 1, status: 1, nomineeName: 1, category: 1, phoneNumber: 1, quantity: 1, amountKes: 1, mpesaReceiptNumber: 1, createdAt: 1, paidAt: 1, resultDescription: 1 } })
         .sort({ createdAt: -1 })
         .limit(100)
         .toArray();
