@@ -163,7 +163,7 @@ test("serves public and staff pages with security headers and correct health sta
 
     const state = await call(base, "/api/state");
     assert.equal(state.body.votingReady, false);
-    assert.equal(state.body.categories.length, 8);
+    assert.equal(state.body.categories.length, 11);
     assert.equal(state.body.storageMode, "preview");
 
     const health = await call(base, "/api/health");
@@ -208,5 +208,79 @@ test("staff activity feed is protected and never returns plaintext ballot codes"
     assert.ok(activity.body.events.some((event) => event.type === "nomination_approved"));
     assert.ok(activity.body.events.some((event) => event.type === "voter_codes_issued" && event.count === 2));
     assert.equal(JSON.stringify(activity.body).includes(issued.body.tokens[0]), false);
+  });
+});
+
+
+test("approved nominee profiles expose consented images and social metadata only after voting opens", async () => {
+  const settings = defaultSettings();
+  const profileImageData = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/S6sAAAAASUVORK5CYII=";
+
+  await withServer(settings, async (base) => {
+    const nominationBody = {
+      category: "fashionista",
+      name: "Nia Fashion",
+      affiliation: "Student, School of Arts",
+      reason: "Expresses creativity through thoughtful and original campus style.",
+      consent: true,
+      profileImageData,
+      publicProfileConsent: true
+    };
+
+    const created = await call(base, "/api/nominations", { method: "POST", body: nominationBody });
+    assert.equal(created.status, 201);
+
+    const pending = await call(base, "/api/admin/nominations?status=pending", { token: settings.adminToken });
+    const id = pending.body.nominations[0].id;
+    assert.ok(id);
+
+    const hiddenBeforeApproval = await fetch(base + "/nominee/" + id);
+    assert.equal(hiddenBeforeApproval.status, 404);
+
+    assert.equal((await call(base, "/api/admin/nominations/" + id + "/approve", {
+      method: "POST", token: settings.adminToken
+    })).status, 200);
+
+    const hiddenBeforeVoting = await fetch(base + "/nominee/" + id);
+    assert.equal(hiddenBeforeVoting.status, 404);
+
+    settings.phase = "voting";
+    const state = await call(base, "/api/state");
+    assert.equal(state.body.nominees.length, 1);
+    assert.equal(state.body.nominees[0].profileImageUrl, "/media/nominees/" + id);
+    assert.equal(state.body.nominees[0].shareUrl, "/nominee/" + id);
+
+    const page = await fetch(base + "/nominee/" + id);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.match(html, /og:title/);
+    assert.match(html, /og:image/);
+    assert.match(html, /Nia Fashion/);
+    assert.match(html, /WhatsApp/);
+    assert.match(html, /Facebook/);
+    assert.match(html, /LinkedIn/);
+
+    const image = await fetch(base + "/media/nominees/" + id);
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get("content-type"), "image/png");
+    assert.ok((await image.arrayBuffer()).byteLength > 0);
+  });
+});
+
+test("profile photo publication requires separate consent and validates image type", async () => {
+  const settings = defaultSettings();
+  await withServer(settings, async (base) => {
+    const nomination = {
+      category: "content-creator",
+      name: "Kito Creator",
+      affiliation: "Student",
+      reason: "Creates useful campus content.",
+      consent: true,
+      profileImageData: "data:image/png;base64,SGVsbG8="
+    };
+    assert.equal((await call(base, "/api/nominations", { method: "POST", body: nomination })).status, 400);
+    assert.equal((await call(base, "/api/nominations", {
+      method: "POST", body: { ...nomination, publicProfileConsent: true }
+    })).status, 400);
   });
 });
