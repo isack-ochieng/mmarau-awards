@@ -274,17 +274,17 @@ Rules:
 - Only an approved nominee belonging to the current election may be selected.
 - Quantity must be an integer from 1 to 100.
 - The backend normalises Kenyan mobile numbers and calculates `amountKes = quantity * 10`. Never trust a client-supplied amount.
-- The browser sends one UUID purchase idempotency key per intentional checkout. A unique MongoDB index prevents repeated requests from creating multiple STK prompts for the same purchase.\n- A payment intent is stored before the external STK Push call.
+- The browser sends one UUID purchase idempotency key per intentional checkout. A unique MongoDB index prevents repeated requests from creating multiple STK prompts for the same purchase. A phone number with an `initiating`, `pending` or `review` payment cannot start another active STK prompt until the existing payment is confirmed, failed or manually reconciled.\n- A payment intent is stored before the external STK Push call.
 - A successful Daraja request response means only that the prompt was accepted for processing. It does not add votes.
 - The public payment reference is an unguessable UUID; `GET /api/payments/:paymentId` returns only its safe status, quantity, amount, nominee and M-PESA receipt.
 - Payment is credited only after a successful callback matches checkout request ID, expected amount, expected payer phone and a valid unique M-PESA receipt. Daraja STK password timestamps must use `Africa/Nairobi`, not the Render host timezone.
 - The payment state update, `votePurchases` insert and staff audit event are committed in one MongoDB transaction. Repeated callbacks cannot credit the same purchase twice.
-- Callback mismatches enter `review`, never `paid`. Failed or review payments do not count as votes. An uncertain network result from the STK initiation call is also marked `review`, not `failed`, and must not invite the voter to submit a second purchase.
+- Callback mismatches enter `review`, never `paid`. Failed or review payments do not count as votes. An uncertain network result from the STK initiation call is also marked `review`, not `failed`, and must not invite the voter to submit a second purchase. Staff can resolve review cases only after checking the M-PESA business records.
 - Results sum only `votePurchases.quantity`; legacy `ballots` are excluded.
 
 The callback route is `POST /api/payments/mpesa/callback/:secret`. Its secret path component is generated from `MPESA_CALLBACK_SECRET` and must never be logged or exposed.
 
-`GET /api/admin/payments?status=all|pending|paid|failed|review` requires staff bearer authorization and returns masked payer numbers, amounts, nominee, vote quantity and M-PESA receipts for reconciliation.
+`GET /api/admin/payments?status=all|pending|paid|failed|review` requires staff bearer authorization and returns masked payer numbers, account references, amounts, nominee, vote quantity and M-PESA receipts for reconciliation.\n\n`POST /api/admin/payments/:paymentId/reconcile` accepts a `decision` of `paid` or `failed`, a 20–500 character verification note, and a valid M-PESA receipt when marking a payment paid. It is permitted only for a payment currently in `review`. A paid decision updates payment state, inserts the vote purchase and records an audit event in one MongoDB transaction. Manual confirmation must only follow an actual check of the M-PESA business statement/portal; it must never be used to guess or force-credit votes.
 
 ### `GET /api/results`
 
