@@ -323,7 +323,11 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       "{{CATEGORY_TITLE}}": escapeHtml(category?.title || "MMU Awards"),
       "{{NOMINEE_SUMMARY}}": escapeHtml(String(nominee.reason || "").slice(0, 260)),
       "{{VOTE_LINK}}": "/#vote",
-      "{{SHARE_TEXT}}": escapeHtml("Vote for " + nominee.name + " in " + (category?.title || "MMU Awards") + " at Maasai Mara University.")
+      "{{SHARE_TEXT}}": escapeHtml("Vote for " + nominee.name + " in " + (category?.title || "MMU Awards") + " at Maasai Mara University."),
+      "{{WHATSAPP_URL}}": escapeHtml("https://wa.me/?text=" + encodeURIComponent("Vote for " + nominee.name + " in " + (category?.title || "MMU Awards") + " at Maasai Mara University. " + profileUrl)),
+      "{{FACEBOOK_URL}}": escapeHtml("https://www.facebook.com/sharer/sharer.php?u=" + encodeURIComponent(profileUrl)),
+      "{{X_URL}}": escapeHtml("https://twitter.com/intent/tweet?text=" + encodeURIComponent("Vote for " + nominee.name + " in " + (category?.title || "MMU Awards") + " at Maasai Mara University.") + "&url=" + encodeURIComponent(profileUrl)),
+      "{{LINKEDIN_URL}}": escapeHtml("https://www.linkedin.com/sharing/share-offsite/?url=" + encodeURIComponent(profileUrl))
     };
     const html = Object.entries(replacements).reduce((output, [key, value]) => output.split(key).join(value), template);
     response.writeHead(200, {
