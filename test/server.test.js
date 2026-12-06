@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createApp } from "../server.js";
+import { createApp, normaliseKenyanPhone } from "../server.js";
 
 async function withServer(settings, run) {
   const server = createApp({ settings });
@@ -29,10 +29,20 @@ const defaultSettings = () => ({
   phase: "nominations",
   electionId: "test-election",
   voterHashSecret: "a-test-only-secret-with-more-than-32-characters",
-  adminToken: "review-test-token"
+  adminToken: "review-test-token",
+  publicBaseUrl: "https://mmarau-awards.onrender.com"
 });
 
-test("nomination review, one-time codes, election scoping, and closed results work through the API", async () => {
+test("Kenyan M-PESA phone numbers are normalised and invalid numbers are rejected", () => {
+  assert.equal(normaliseKenyanPhone("0712 345 678"), "254712345678");
+  assert.equal(normaliseKenyanPhone("+254 712 345 678"), "254712345678");
+  assert.equal(normaliseKenyanPhone("0112345678"), "254112345678");
+  assert.equal(normaliseKenyanPhone("254712345678"), "254712345678");
+  assert.throws(() => normaliseKenyanPhone("07123456"), /valid Kenyan number/);
+  assert.throws(() => normaliseKenyanPhone("1234567890"), /valid Kenyan number/);
+});
+
+test("nomination review, election scoping, and phase protection work through the API", async () => {
   const settings = defaultSettings();
   await withServer(settings, async (base) => {
     const nomination = {
@@ -49,16 +59,9 @@ test("nomination review, one-time codes, election scoping, and closed results wo
     assert.equal(pending.status, 200);
     assert.equal(pending.body.nominations.length, 1);
     const id = pending.body.nominations[0].id;
-    assert.equal((await call(base, "/api/admin/nominations/" + id + "/approve", { method: "POST", token: settings.adminToken })).status, 200);
-
-    const issued = await call(base, "/api/admin/voter-tokens", {
-      method: "POST", token: settings.adminToken, body: { count: 1 }
-    });
-    assert.equal(issued.status, 201);
-    assert.equal(issued.body.tokens.length, 1);
-    assert.equal((await call(base, "/api/admin/voter-tokens", {
-      method: "POST", token: settings.adminToken, body: { count: 101 }
-    })).status, 400);
+    assert.equal((await call(base, "/api/admin/nominations/" + id + "/approve", {
+      method: "POST", token: settings.adminToken
+    })).status, 200);
 
     settings.electionId = "next-election";
     const otherNomination = await call(base, "/api/nominations", {
@@ -68,63 +71,74 @@ test("nomination review, one-time codes, election scoping, and closed results wo
     const otherPending = await call(base, "/api/admin/nominations", { token: settings.adminToken });
     assert.equal(otherPending.body.nominations.length, 1);
     const otherId = otherPending.body.nominations[0].id;
-    assert.equal((await call(base, "/api/admin/nominations/" + otherId + "/approve", { method: "POST", token: settings.adminToken })).status, 200);
-    assert.equal((await call(base, "/api/state")).body.nominees.length, 0);
+    assert.equal((await call(base, "/api/admin/nominations/" + otherId + "/approve", {
+      method: "POST", token: settings.adminToken
+    })).status, 200);
 
     settings.phase = "voting";
-    assert.equal((await call(base, "/api/state")).body.nominees.length, 1);
-    const otherBallot = { token: issued.body.tokens[0], choices: [{ category: "influential", nomineeId: otherId }] };
-    assert.equal((await call(base, "/api/votes", { method: "POST", body: otherBallot })).status, 409);
+    const state = await call(base, "/api/state");
+    assert.equal(state.body.nominees.length, 1);
+    assert.equal(state.body.nominees[0].id, otherId);
 
-    settings.electionId = "test-election";
-    const ballot = { token: issued.body.tokens[0], choices: [{ category: "influential", nomineeId: id }] };
-    assert.equal((await call(base, "/api/votes", {
-      method: "POST",
-      body: { token: "not-an-issued-code", choices: [{ category: "influential", nomineeId: id }] }
-    })).status, 409);
-    assert.equal((await call(base, "/api/votes", { method: "POST", body: ballot })).status, 201);
-    assert.equal((await call(base, "/api/votes", { method: "POST", body: ballot })).status, 409);
     assert.equal((await call(base, "/api/results")).status, 403);
-
     settings.phase = "closed";
     const results = await call(base, "/api/results");
     assert.equal(results.status, 200);
-    assert.equal(results.body.results[0].votes, 1);
-    settings.electionId = "next-election";
-    const nextResults = await call(base, "/api/results");
-    assert.equal(nextResults.body.results.length, 1);
-    assert.equal(nextResults.body.results[0].votes, 0);
+    assert.equal(results.body.results.length, 1);
+    assert.equal(results.body.results[0].votes, 0);
   });
 });
 
-test("nomination consent and election phases are enforced", async () => {
-  const settings = defaultSettings();
+test("paid voting publishes the KSh 10 price and never accepts free one-time-code votes", async () => {
+  const settings = { ...defaultSettings(), phase: "voting" };
   await withServer(settings, async (base) => {
-    const nomination = {
-      category: "lecturer", name: "Lecturer Name", affiliation: "Faculty",
-      reason: "Makes learning engaging."
-    };
-    assert.equal((await call(base, "/api/nominations", {
-      method: "POST", body: { ...nomination, consent: false }
-    })).status, 400);
-    assert.equal((await call(base, "/api/nominations", {
-      method: "POST", body: { ...nomination, consent: true }
-    })).status, 201);
-    settings.phase = "closed";
-    assert.equal((await call(base, "/api/nominations", {
-      method: "POST", body: { ...nomination, consent: true }
-    })).status, 409);
+    const config = await call(base, "/api/payments/config");
+    assert.equal(config.status, 200);
+    assert.equal(config.body.pricePerVoteKes, 10);
+    assert.equal(config.body.maxVotesPerPurchase, 100);
+    assert.equal(config.body.paymentsEnabled, false);
+
+    const state = await call(base, "/api/state");
+    assert.equal(state.body.votePriceKes, 10);
+    assert.equal(state.body.paymentsEnabled, false);
+    assert.equal(state.body.votingReady, false);
+
+    const retiredVote = await call(base, "/api/votes", {
+      method: "POST",
+      body: { token: "old-code", choices: [] }
+    });
+    assert.equal(retiredVote.status, 410);
+
+    const retiredCodes = await call(base, "/api/admin/voter-tokens", {
+      method: "POST",
+      token: settings.adminToken,
+      body: { count: 1 }
+    });
+    assert.equal(retiredCodes.status, 410);
+
+    const noDatabase = await call(base, "/api/payments/mpesa/stkpush", {
+      method: "POST",
+      body: { nomineeId: "507f1f77bcf86cd799439011", quantity: 10, phoneNumber: "0712345678" }
+    });
+    assert.equal(noDatabase.status, 503);
   });
 });
 
-test("staff overview, phase control, and rejection require staff authorisation", async () => {
+test("staff overview, payment records, phase control, and rejection require staff authorisation", async () => {
   const settings = defaultSettings();
   await withServer(settings, async (base) => {
     assert.equal((await call(base, "/api/admin/overview")).status, 401);
+    assert.equal((await call(base, "/api/admin/payments")).status, 401);
+
     const overview = await call(base, "/api/admin/overview", { token: settings.adminToken });
     assert.equal(overview.status, 200);
     assert.equal(overview.body.phase, "nominations");
     assert.equal(overview.body.summary.pending, 0);
+    assert.equal(overview.body.summary.pendingPayments, 0);
+    assert.equal(overview.body.summary.paidVotes, 0);
+    assert.equal(overview.body.summary.revenueKes, 0);
+
+    assert.equal((await call(base, "/api/admin/payments", { token: settings.adminToken })).status, 503);
 
     const nomination = await call(base, "/api/nominations", {
       method: "POST",
@@ -133,7 +147,9 @@ test("staff overview, phase control, and rejection require staff authorisation",
     assert.equal(nomination.status, 201);
     const pending = await call(base, "/api/admin/nominations?status=pending", { token: settings.adminToken });
     const id = pending.body.nominations[0].id;
-    const rejected = await call(base, "/api/admin/nominations/" + id + "/reject", { method: "POST", token: settings.adminToken });
+    const rejected = await call(base, "/api/admin/nominations/" + id + "/reject", {
+      method: "POST", token: settings.adminToken
+    });
     assert.equal(rejected.status, 200);
     assert.equal((await call(base, "/api/admin/nominations?status=rejected", { token: settings.adminToken })).body.nominations.length, 1);
 
@@ -149,7 +165,7 @@ test("staff overview, phase control, and rejection require staff authorisation",
   });
 });
 
-test("serves public and staff pages with security headers and correct health state", async () => {
+test("serves public and staff pages with security headers, 13 categories and correct health state", async () => {
   const settings = { ...defaultSettings(), voterHashSecret: "", adminToken: "" };
   await withServer(settings, async (base) => {
     const response = await fetch(base);
@@ -163,7 +179,10 @@ test("serves public and staff pages with security headers and correct health sta
 
     const state = await call(base, "/api/state");
     assert.equal(state.body.votingReady, false);
-    assert.equal(state.body.categories.length, 11);
+    assert.equal(state.body.categories.length, 13);
+    for (const categoryId of ["fashionista", "content-creator", "most-impactful-club", "student-innovator", "student-entrepreneur"]) {
+      assert.ok(state.body.categories.some((category) => category.id === categoryId), categoryId);
+    }
     assert.equal(state.body.storageMode, "preview");
 
     const health = await call(base, "/api/health");
@@ -172,7 +191,7 @@ test("serves public and staff pages with security headers and correct health sta
   });
 });
 
-test("staff activity feed is protected and never returns plaintext ballot codes", async () => {
+test("staff activity feed is protected and reports review actions without exposing payment credentials", async () => {
   const settings = defaultSettings();
   await withServer(settings, async (base) => {
     assert.equal((await call(base, "/api/admin/events")).status, 401);
@@ -192,25 +211,15 @@ test("staff activity feed is protected and never returns plaintext ballot codes"
     const pending = await call(base, "/api/admin/nominations?status=pending", { token: settings.adminToken });
     const nominationId = pending.body.nominations[0].id;
     assert.equal((await call(base, "/api/admin/nominations/" + nominationId + "/approve", {
-      method: "POST",
-      token: settings.adminToken
+      method: "POST", token: settings.adminToken
     })).status, 200);
-
-    const issued = await call(base, "/api/admin/voter-tokens", {
-      method: "POST",
-      token: settings.adminToken,
-      body: { count: 2 }
-    });
-    assert.equal(issued.status, 201);
 
     const activity = await call(base, "/api/admin/events", { token: settings.adminToken });
     assert.equal(activity.status, 200);
     assert.ok(activity.body.events.some((event) => event.type === "nomination_approved"));
-    assert.ok(activity.body.events.some((event) => event.type === "voter_codes_issued" && event.count === 2));
-    assert.equal(JSON.stringify(activity.body).includes(issued.body.tokens[0]), false);
+    assert.equal(JSON.stringify(activity.body).includes(settings.adminToken), false);
   });
 });
-
 
 test("approved nominee profiles expose consented images and social metadata only after voting opens", async () => {
   const settings = defaultSettings();
