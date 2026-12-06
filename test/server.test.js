@@ -25,11 +25,10 @@ async function call(base, path, { method = "GET", body, token } = {}) {
   return { status: response.status, body: await response.json() };
 }
 
-test("nomination review, one-vote rule, and closed results work through the API", async () => {
+test("nomination review, one-time codes, election scoping, and closed results work through the API", async () => {
   const settings = {
     phase: "nominations",
     electionId: "test-election",
-    emailDomain: "mmu.ac.ke",
     voterHashSecret: "a-test-only-secret-with-more-than-32-characters",
     adminToken: "review-test-token"
   };
@@ -49,13 +48,39 @@ test("nomination review, one-vote rule, and closed results work through the API"
     assert.equal(pending.body.nominations.length, 1);
     const id = pending.body.nominations[0].id;
     assert.equal((await call(base, `/api/admin/nominations/${id}/approve`, { method: "POST", token: settings.adminToken })).status, 200);
+    const issued = await call(base, "/api/admin/voter-tokens", {
+      method: "POST",
+      token: settings.adminToken,
+      body: { count: 1 }
+    });
+    assert.equal(issued.status, 201);
+    assert.equal(issued.body.tokens.length, 1);
+    assert.equal((await call(base, "/api/admin/voter-tokens", {
+      method: "POST",
+      token: settings.adminToken,
+      body: { count: 101 }
+    })).status, 400);
 
+    settings.electionId = "next-election";
+    const otherNomination = await call(base, "/api/nominations", {
+      method: "POST",
+      body: { ...nomination, name: "Bina Student" }
+    });
+    assert.equal(otherNomination.status, 201);
+    const otherPending = await call(base, "/api/admin/nominations", { token: settings.adminToken });
+    assert.equal(otherPending.body.nominations.length, 1);
+    const otherId = otherPending.body.nominations[0].id;
+    assert.equal((await call(base, `/api/admin/nominations/${otherId}/approve`, { method: "POST", token: settings.adminToken })).status, 200);
+    assert.equal((await call(base, "/api/state")).body.nominees.length, 1);
     settings.phase = "voting";
+    const otherBallot = { token: issued.body.tokens[0], choices: [{ category: "influential", nomineeId: otherId }] };
+    assert.equal((await call(base, "/api/votes", { method: "POST", body: otherBallot })).status, 409);
+    settings.electionId = "test-election";
+    const ballot = { token: issued.body.tokens[0], choices: [{ category: "influential", nomineeId: id }] };
     assert.equal((await call(base, "/api/votes", {
       method: "POST",
-      body: { email: "student@gmail.com", choices: [{ category: "influential", nomineeId: id }] }
-    })).status, 400);
-    const ballot = { email: "student@mmu.ac.ke", choices: [{ category: "influential", nomineeId: id }] };
+      body: { token: "not-an-issued-code", choices: [{ category: "influential", nomineeId: id }] }
+    })).status, 409);
     assert.equal((await call(base, "/api/votes", { method: "POST", body: ballot })).status, 201);
     assert.equal((await call(base, "/api/votes", { method: "POST", body: ballot })).status, 409);
     assert.equal((await call(base, "/api/results")).status, 403);
@@ -64,6 +89,10 @@ test("nomination review, one-vote rule, and closed results work through the API"
     const results = await call(base, "/api/results");
     assert.equal(results.status, 200);
     assert.equal(results.body.results[0].votes, 1);
+    settings.electionId = "next-election";
+    const nextResults = await call(base, "/api/results");
+    assert.equal(nextResults.body.results.length, 1);
+    assert.equal(nextResults.body.results[0].votes, 0);
   });
 });
 
@@ -71,7 +100,6 @@ test("nomination consent and election phases are enforced", async () => {
   const settings = {
     phase: "nominations",
     electionId: "test-election",
-    emailDomain: "mmu.ac.ke",
     voterHashSecret: "a-test-only-secret-with-more-than-32-characters",
     adminToken: "review-test-token"
   };
@@ -93,7 +121,6 @@ test("serves the awards page and security headers", async () => {
   const settings = {
     phase: "nominations",
     electionId: "test-election",
-    emailDomain: "",
     voterHashSecret: "",
     adminToken: ""
   };

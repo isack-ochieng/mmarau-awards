@@ -27,22 +27,21 @@ Set these as environment variables in Render (and locally when needed):
 | `MONGODB_DATABASE` | Database name; defaults to `mmu_awards`. |
 | `AWARDS_ELECTION_ID` | Unique identifier for this election; defaults to `mmu-awards-2026`. Use a new value for each election. |
 | `AWARDS_PHASE` | `draft`, `nominations`, `voting`, or `closed`. MongoDB-backed deployments default to `draft`; preview mode defaults to `nominations`. Set deliberately when opening/closing each stage. |
-| `VOTER_EMAIL_DOMAIN` | Approved campus email domain without `@`; voting is unavailable until configured. |
-| `VOTER_HASH_SECRET` | At least 32 characters of random secret used to hash voting eligibility identifiers. Required for MongoDB-backed voting. |
-| `AWARDS_ADMIN_TOKEN` | Secret bearer token for the nomination review controls. |
+| `VOTER_HASH_SECRET` | At least 32 characters of random secret used to hash voter-code eligibility records. Required for MongoDB-backed voting. |
+| `AWARDS_ADMIN_TOKEN` | Long, secret bearer token for nomination review and voter-code issuance. |
 
 Render setup:
 
 1. Create a MongoDB Atlas cluster and database user with only the permissions the app needs. Restrict network access appropriately and keep the connection string in Render's environment settings, not in source control.
 2. Create a Render **Web Service** from this repository. Use `npm install` as the build command and `npm start` as the start command. Render supplies `PORT`.
-3. Add the environment variables above in Render. Choose the real campus email domain only after the university confirms eligible voters and its verification process.
-4. Begin in nominations phase. Staff review nominations using the **Awards team · nomination review** panel and the `AWARDS_ADMIN_TOKEN`. Open voting only after the approved nominees and eligibility arrangements are ready; set the phase to `closed` before publishing results.
+3. Add the environment variables above in Render. Keep `AWARDS_PHASE=draft` until the university confirms dates and the awards process.
+4. Open nominations with `AWARDS_PHASE=nominations`. Staff review nominations in the **Awards team · nomination review** panel. Before voting, staff should verify the eligible roster, generate one-time codes in that panel, and securely distribute one code per eligible voter. Then set `AWARDS_PHASE=voting`; set it to `closed` before publishing results.
 
 ## Voting and privacy notes
 
-The app validates the configured email domain and enforces one ballot per normalized email and election using a MongoDB unique index. It stores a keyed email hash in a separate `voterReceipts` collection and ballot choices in `ballots`, with no shared voter identifier. MongoDB transactions record both together. This is a modest duplicate-prevention mechanism, **not** verified university eligibility or a guarantee of anonymity: timing, logs, database access, or a compromised secret could permit correlation. Preview mode is in-memory and is not suitable for an election.
+Staff issue random, single-use ballot codes after checking an authorized university eligibility roster. MongoDB stores only a keyed code hash in `voterTokens`; ballot choices are stored separately in `ballots`, with no shared voter identifier. A transaction atomically redeems a code and records a ballot, and a unique index prevents code reuse. This is **not** an SSO integration or a guarantee of anonymity: codes can be shared, and timing, logs, database access, or a compromised secret could permit correlation. Preview mode is in-memory and is not suitable for an election.
 
-Before a live campus election, the university should confirm an authorized student/staff eligibility source (preferably university sign-on or a controlled roster), privacy notice and lawful basis, retention and deletion schedule, administrator access, backup/recovery, result review and certification, and the election dates/tie rules. Avoid logging voter identifiers or ballot payloads. Consider a data-protection impact assessment and review by the university's data-protection lead. Results are withheld until the phase is explicitly set to `closed`.
+Before a live campus election, the university should confirm an authorized student/staff eligibility source (preferably university sign-on or a controlled roster), who verifies and distributes each code, privacy notice and lawful basis, retention and deletion schedule, administrator access, backup/recovery, result review and certification, and the election dates/tie rules. Avoid logging ballot payloads or publishing issued codes. Consider a data-protection impact assessment and review by the university's data-protection lead. Results are withheld until the phase is explicitly set to `closed`.
 
 The interface uses semantic HTML, keyboard-visible focus, responsive layouts, and reduced-motion support. It is designed with WCAG 2.2 AA in mind; test with real assistive technology and users before launch.
 

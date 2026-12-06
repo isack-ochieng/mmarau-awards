@@ -176,6 +176,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .admin-box { max-width: 620px; padding: 5px 0 22px; }
 .admin-controls { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
 .admin-controls input { margin-bottom: 0 !important; }
+.token-form { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--line); }
+.token-form textarea { margin-top: 12px !important; font-family: monospace; }
+.nomination-closed-panel h3 { margin: 18px 0 8px; font-family: Georgia, serif; font-size: 23px; font-weight: 500; }
+.nomination-closed-panel p { margin: 0 0 21px; color: var(--muted); font-size: 11px; line-height: 1.7; }
 .review-card { margin: 10px 0; padding: 17px; border: 1px solid var(--line); background: white; }
 .review-card h3 { margin: 8px 0 4px; font-family: Georgia, serif; font-weight: 500; }
 .review-card p { color: var(--muted); font-size: 11px; line-height: 1.6; }

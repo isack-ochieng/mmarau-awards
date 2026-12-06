@@ -26,7 +26,7 @@
         <a href="#nominate">Nominate</a>
         <a href="#vote">Vote</a>
       </nav>
-      <a class="header-cta" href="#nominate">Make a nomination <span aria-hidden="true">↗</span></a>
+      <a class="header-cta" id="header-cta" href="#nominate">Make a nomination <span aria-hidden="true">↗</span></a>
       <button class="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false">☰</button>
     </header>
 
@@ -37,7 +37,7 @@
           <h1>Big hearts.<br><em>Brighter</em> campus.</h1>
           <p class="hero-intro">The people who make Maasai Mara University feel like home deserve their moment in the spotlight.</p>
           <div class="hero-actions">
-            <a class="button button-gold" href="#nominate">Celebrate someone <span aria-hidden="true">↗</span></a>
+            <a class="button button-gold" id="hero-cta" href="#nominate">Celebrate someone <span aria-hidden="true">↗</span></a>
             <a class="text-link" href="#categories">Explore the awards <span aria-hidden="true">↓</span></a>
           </div>
           <div class="hero-footnote"><span class="mini-avatars" aria-hidden="true"><i>M</i><i>✳</i><i>U</i></span> <span>Made for our campus, by our campus.</span></div>
@@ -77,9 +77,9 @@
       <section class="nomination-section" id="nominate">
         <div class="nomination-aside">
           <span class="section-kicker">YOUR SHOUT-OUT STARTS HERE</span>
-          <h2>Know someone<br>who <em>shows up?</em></h2>
-          <p>Nominate a student, lecturer, staff member, club or team whose contribution deserves a little extra love.</p>
-          <div class="aside-note"><span class="note-icon">✳</span><span><strong>A note on consent</strong><br>Please make sure your nominee is happy to be considered before sending their name our way.</span></div>
+          <h2 id="nomination-aside-title">Know someone<br>who <em>shows up?</em></h2>
+          <p id="nomination-aside-copy">Nominate a student, lecturer, staff member, club or team whose contribution deserves a little extra love.</p>
+          <div class="aside-note" id="nomination-aside-note"><span class="note-icon">✳</span><span><strong>A note on consent</strong><br>Please make sure your nominee is happy to be considered before sending their name our way.</span></div>
         </div>
         <form id="nomination-form" class="form-card">
           <div class="form-top"><span class="section-kicker">01 / NOMINATION</span><span class="form-required">* Required</span></div>
@@ -98,12 +98,18 @@
           <p class="form-message" id="nomination-message" role="status" aria-live="polite"></p>
           <p class="privacy-hint">Nominations are reviewed by the awards team before they appear publicly.</p>
         </form>
+        <div class="form-card nomination-closed-panel" id="nomination-closed-panel" hidden>
+          <span class="section-kicker">NOMINATION STATUS</span>
+          <h3 id="nomination-closed-title">Nominations are not open yet.</h3>
+          <p id="nomination-closed-copy">The awards team will share the nomination dates soon.</p>
+          <a class="button button-dark" id="nomination-closed-link" href="#categories">Explore the awards <span aria-hidden="true">↗</span></a>
+        </div>
       </section>
 
       <section class="section voting-section" id="vote">
         <div class="section-heading">
-          <div><span class="section-kicker">YOUR CAMPUS, YOUR VOICE</span><h2>When it’s time,<br><em>make it count.</em></h2></div>
-          <p>Voting will open after nominations have been reviewed. Come back to meet this year’s nominees and cast your ballot.</p>
+          <div><span class="section-kicker">YOUR CAMPUS, YOUR VOICE</span><h2 id="vote-section-title">When it’s time,<br><em>make it count.</em></h2></div>
+          <p id="vote-section-description">Voting will open after nominations have been reviewed. Come back to meet this year’s nominees and cast your ballot.</p>
         </div>
         <div class="vote-panel" id="vote-panel">
           <div class="vote-panel-icon" aria-hidden="true">✳</div>
@@ -114,8 +120,8 @@
           <div class="form-top"><span class="section-kicker">02 / YOUR BALLOT</span><span class="form-required">Choose at least one</span></div>
           <div id="ballot-categories"></div>
           <div class="field-row ballot-identity">
-            <div><label for="voter-email">Campus email <span>*</span></label><input id="voter-email" name="email" type="email" autocomplete="email" required placeholder="you@your-campus-domain"></div>
-            <p>Your email is used to prevent duplicate ballots. It is not stored with your choices. This is not a guarantee of anonymity; see the privacy note below.</p>
+            <div><label for="voter-token">One-time campus ballot code <span>*</span></label><input id="voter-token" name="token" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required placeholder="Enter your ballot code"></div>
+            <p>Codes are distributed by the awards team after eligibility checks. Keep yours private. Ballot choices are stored separately, but this is not a guarantee of anonymity.</p>
           </div>
           <button class="button button-dark form-submit" type="submit">Review &amp; submit ballot <span aria-hidden="true">↗</span></button>
           <p class="form-message" id="ballot-message" role="status" aria-live="polite"></p>
@@ -131,13 +137,20 @@
             <form id="admin-form" class="admin-controls"><input id="admin-token" type="password" autocomplete="off" placeholder="Enter your review key"><button class="button button-dark" id="load-reviews" type="submit">Load nominations</button></form>
             <p class="form-message" id="admin-message" role="status"></p>
             <div id="admin-queue"></div>
+            <form id="token-form" class="token-form">
+              <label for="token-count">Issue codes for roster-verified eligible voters</label>
+              <div class="admin-controls"><input id="token-count" name="count" type="number" min="1" max="100" value="10" required><button class="button button-dark" type="submit">Generate codes</button></div>
+              <p class="privacy-hint">Codes are shown once. Copy and distribute them securely to eligible voters; never publish them.</p>
+              <textarea id="issued-tokens" rows="5" readonly hidden aria-label="Newly generated ballot codes"></textarea>
+              <p class="form-message" id="token-message" role="status"></p>
+            </form>
           </div>
         </details>
       </section>
 
       <section class="privacy-section">
         <span class="section-kicker">BUILT WITH CARE</span>
-        <p>Campus email is used only to prevent repeat ballots; ballot choices are stored separately. Timing and system access may still create a link, so this service does not promise guaranteed anonymity. The university should confirm eligibility, privacy notices, retention and review arrangements before a live election.</p>
+        <p>Single-use ballot codes are issued after the awards team checks eligibility; only a keyed code hash is stored with redemption status, separately from ballot choices. Code sharing, timing and system access can still affect privacy, so this service does not promise guaranteed anonymity. The university should confirm its eligibility and review arrangements before a live election.</p>
       </section>
     </main>
     <footer class="site-footer">

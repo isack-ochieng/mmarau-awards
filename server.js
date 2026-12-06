@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { access } from "node:fs/promises";
 import { createServer as httpCreateServer } from "node:http";
@@ -33,7 +33,6 @@ function getSettings(env = process.env) {
   return {
     phase: allowedPhases.has(configuredPhase) ? configuredPhase : (env.MONGODB_URI ? "draft" : "nominations"),
     electionId: env.AWARDS_ELECTION_ID || "mmu-awards-2026",
-    emailDomain: env.VOTER_EMAIL_DOMAIN?.trim().toLowerCase().replace(/^@/, "") || "",
     voterHashSecret: env.VOTER_HASH_SECRET || "",
     adminToken: env.AWARDS_ADMIN_TOKEN || ""
   };
@@ -99,12 +98,18 @@ function mapNomination(nomination) {
 }
 
 export function createApp({ database = null, mongoClient = null, settings = getSettings() } = {}) {
-  const preview = { nominations: [], ballots: [], voterHashes: new Set() };
+  const preview = { nominations: [], ballots: [], voterTokens: new Map() };
+
+  function hashVoterToken(token) {
+    return createHmac("sha256", settings.voterHashSecret || "preview-only")
+      .update(`${settings.electionId}:${token}`)
+      .digest("hex");
+  }
 
   async function approvedNominations() {
     const entries = database
-      ? await database.collection("nominations").find({ status: "approved" }).sort({ name: 1 }).toArray()
-      : preview.nominations.filter((entry) => entry.status === "approved");
+      ? await database.collection("nominations").find({ electionId: settings.electionId, status: "approved" }).sort({ name: 1 }).toArray()
+      : preview.nominations.filter((entry) => entry.electionId === settings.electionId && entry.status === "approved");
     return entries.map(mapNomination);
   }
 
@@ -118,7 +123,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
   async function getResults() {
     const ballots = database
       ? await database.collection("ballots").find({ electionId: settings.electionId }, { projection: { choices: 1 } }).toArray()
-      : preview.ballots;
+      : preview.ballots.filter((ballot) => ballot.electionId === settings.electionId);
     const totals = new Map();
     for (const ballot of ballots) {
       for (const choice of ballot.choices) totals.set(choice.nomineeId, (totals.get(choice.nomineeId) || 0) + 1);
@@ -137,8 +142,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
         categories,
         nominees,
         storageMode: database ? "mongodb" : "preview",
-        emailDomain: settings.emailDomain,
-        votingReady: Boolean(settings.emailDomain && (!database || settings.voterHashSecret.length >= 32))
+        votingReady: Boolean(settings.adminToken && (!database || settings.voterHashSecret.length >= 32))
       });
     }
 
@@ -149,6 +153,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       if (!category) return sendJson(response, 400, { error: "Choose a valid award category." });
       if (body.consent !== true) return sendJson(response, 400, { error: "Please confirm the nominee has agreed to be considered." });
       const entry = {
+        electionId: settings.electionId,
         category: category.id,
         name: requireText(body.name, "Nominee name", 80),
         affiliation: requireText(body.affiliation, "Campus role or group", 80),
@@ -162,14 +167,11 @@ export function createApp({ database = null, mongoClient = null, settings = getS
 
     if (request.method === "POST" && pathname === "/api/votes") {
       if (settings.phase !== "voting") return sendJson(response, 409, { error: "Voting is not open right now." });
-      if (!settings.emailDomain) return sendJson(response, 503, { error: "Voting is not configured for an eligible campus email domain yet." });
-      if (database && settings.voterHashSecret.length < 32) return sendJson(response, 503, { error: "Voting is not configured yet. Please contact the awards team." });
-      const body = await readJson(request);
-      const email = requireText(body.email, "Campus email", 254).toLowerCase();
-      const emailPattern = /^[^\s@]+@[^\s@]+$/;
-      if (!emailPattern.test(email) || email.split("@")[1] !== settings.emailDomain) {
-        return sendJson(response, 400, { error: `Use your @${settings.emailDomain} campus email address.` });
+      if (!settings.adminToken || (database && settings.voterHashSecret.length < 32)) {
+        return sendJson(response, 503, { error: "Voting is not configured yet. Please contact the awards team." });
       }
+      const body = await readJson(request);
+      const token = requireText(body.token, "Campus ballot code", 128);
       if (!Array.isArray(body.choices) || body.choices.length < 1 || body.choices.length > categories.length) {
         return sendJson(response, 400, { error: "Choose at least one nominee before submitting your ballot." });
       }
@@ -187,33 +189,54 @@ export function createApp({ database = null, mongoClient = null, settings = getS
         seenCategories.add(choice.category);
         return { category: choice.category, nomineeId: nominee.id };
       });
-      const voterHash = createHmac("sha256", settings.voterHashSecret || "preview-only")
-        .update(`${settings.electionId}:${email}`)
-        .digest("hex");
+      const tokenHash = hashVoterToken(token);
       const ballot = { electionId: settings.electionId, choices, submittedAt: new Date() };
       if (database) {
         const session = mongoClient.startSession();
         try {
           await session.withTransaction(async () => {
-            await database.collection("voterReceipts").insertOne({
-              electionId: settings.electionId,
-              voterHash,
-              redeemedAt: new Date()
-            }, { session });
+            const redemption = await database.collection("voterTokens").updateOne(
+              { electionId: settings.electionId, tokenHash, redeemedAt: null },
+              { $set: { redeemedAt: new Date() } },
+              { session }
+            );
+            if (!redemption.matchedCount) {
+              throw Object.assign(new Error("This ballot code is invalid or has already been used."), { status: 409 });
+            }
             await database.collection("ballots").insertOne(ballot, { session });
           });
         } catch (error) {
-          if (error.code === 11000) return sendJson(response, 409, { error: "A ballot has already been submitted for this campus email." });
           throw error;
         } finally {
           await session.endSession();
         }
       } else {
-        if (preview.voterHashes.has(voterHash)) return sendJson(response, 409, { error: "A ballot has already been submitted for this campus email." });
-        preview.voterHashes.add(voterHash);
+        const eligibility = preview.voterTokens.get(tokenHash);
+        if (!eligibility || eligibility.redeemed) return sendJson(response, 409, { error: "This ballot code is invalid or has already been used." });
+        eligibility.redeemed = true;
         preview.ballots.push(ballot);
       }
       return sendJson(response, 201, { message: "Your ballot has been recorded. Thank you for celebrating campus excellence." });
+    }
+
+    if (request.method === "POST" && pathname === "/api/admin/voter-tokens") {
+      if (!adminAuthorized(request, settings.adminToken)) return sendJson(response, 401, { error: "Staff access required." });
+      if (database && settings.voterHashSecret.length < 32) return sendJson(response, 503, { error: "Configure a voter token hash secret of at least 32 characters first." });
+      const body = await readJson(request);
+      const count = Number(body.count);
+      if (!Number.isInteger(count) || count < 1 || count > 100) {
+        return sendJson(response, 400, { error: "Generate between 1 and 100 ballot codes at a time." });
+      }
+      const tokens = Array.from({ length: count }, () => randomBytes(24).toString("base64url"));
+      const records = tokens.map((token) => ({
+        electionId: settings.electionId,
+        tokenHash: hashVoterToken(token),
+        redeemedAt: null,
+        issuedAt: new Date()
+      }));
+      if (database) await database.collection("voterTokens").insertMany(records);
+      else records.forEach((record) => preview.voterTokens.set(record.tokenHash, { redeemed: false }));
+      return sendJson(response, 201, { tokens });
     }
 
     if (request.method === "GET" && pathname === "/api/results") {
@@ -226,8 +249,8 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       const filter = url.searchParams.get("status") || "pending";
       if (!["pending", "approved"].includes(filter)) return sendJson(response, 400, { error: "Invalid nomination status." });
       const entries = database
-        ? await database.collection("nominations").find({ status: filter }).sort({ submittedAt: 1 }).toArray()
-        : preview.nominations.filter((entry) => entry.status === filter);
+        ? await database.collection("nominations").find({ electionId: settings.electionId, status: filter }).sort({ submittedAt: 1 }).toArray()
+        : preview.nominations.filter((entry) => entry.electionId === settings.electionId && entry.status === filter);
       return sendJson(response, 200, { nominations: entries.map(mapNomination) });
     }
 
@@ -238,12 +261,12 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       if (database) {
         if (!ObjectId.isValid(id)) return sendJson(response, 404, { error: "Nomination not found." });
         const result = await database.collection("nominations").updateOne(
-          { _id: new ObjectId(id), status: "pending" },
+          { _id: new ObjectId(id), electionId: settings.electionId, status: "pending" },
           { $set: { status: "approved", reviewedAt: new Date() } }
         );
         if (!result.modifiedCount) return sendJson(response, 404, { error: "Pending nomination not found." });
       } else {
-        const entry = preview.nominations.find((item) => item.id === id && item.status === "pending");
+        const entry = preview.nominations.find((item) => item.id === id && item.electionId === settings.electionId && item.status === "pending");
         if (!entry) return sendJson(response, 404, { error: "Pending nomination not found." });
         entry.status = "approved";
       }
@@ -292,8 +315,8 @@ export async function connectToMongo(uri) {
   await client.connect();
   const database = client.db(process.env.MONGODB_DATABASE || "mmu_awards");
   await Promise.all([
-    database.collection("nominations").createIndex({ status: 1, category: 1 }),
-    database.collection("voterReceipts").createIndex({ electionId: 1, voterHash: 1 }, { unique: true }),
+    database.collection("nominations").createIndex({ electionId: 1, status: 1, category: 1 }),
+    database.collection("voterTokens").createIndex({ electionId: 1, tokenHash: 1 }, { unique: true }),
     database.collection("ballots").createIndex({ electionId: 1 })
   ]);
   return { client, database };
