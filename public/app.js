@@ -2,7 +2,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const phaseCopy = {
   draft: { label: "The awards are being prepared", title: "The shortlist is on its way.", description: "The awards team is preparing this year's celebration. Nominations will open when the process is confirmed.", action: "Discover the awards" },
   nominations: { label: "Nominations are open", title: "The shortlist is on its way.", description: "Put forward the people who make campus better. Every nomination is reviewed by the awards team.", action: "Make a nomination" },
-  voting: { label: "Voting is open", title: "Your campus. Your choice.", description: "The approved nominees are ready. Cast your ballot using your one-time campus code.", action: "Meet the nominees" },
+  voting: { label: "Voting is open", title: "Your campus. Your choice.", description: "Choose a nominee and support them with a secure M-PESA payment. Each vote costs KSh 10.", action: "Meet the nominees" },
   closed: { label: "Voting has closed", title: "The campus has spoken.", description: "The voting window has closed. The results are ready to be shared.", action: "See the results" }
 };
 const symbols = ["✦", "✧", "◈", "✥", "✺", "❋", "✪", "✷"];
@@ -143,10 +143,10 @@ function renderNomination() {
 
 function renderBallot() {
   const panel = $("#vote-panel");
-  const form = $("#ballot-form");
+  const ballot = $("#ballot-form");
   const results = $("#results-panel");
   panel.hidden = false;
-  form.hidden = true;
+  ballot.hidden = true;
   results.hidden = true;
 
   if (appState.phase === "closed") {
@@ -163,10 +163,10 @@ function renderBallot() {
     return;
   }
 
-  if (!appState.votingReady) {
-    $("#vote-kicker").textContent = "ALMOST READY";
-    $("#vote-title").textContent = "Voting needs a little setup.";
-    $("#vote-description").textContent = "The awards team must configure the voting secrets and issue codes after checking the eligible campus roster.";
+  if (!appState.paymentsEnabled) {
+    $("#vote-kicker").textContent = "PAYMENTS BEING PREPARED";
+    $("#vote-title").textContent = "M-PESA checkout is being configured.";
+    $("#vote-description").textContent = "The awards team is preparing secure paid voting. Please check back shortly.";
     return;
   }
 
@@ -174,6 +174,7 @@ function renderBallot() {
     category,
     nominees: appState.nominees.filter((nominee) => nominee.category === category.id)
   })).filter((group) => group.nominees.length);
+
   if (!groups.length) {
     $("#vote-kicker").textContent = "THE SHORTLIST";
     $("#vote-title").textContent = "The nominees are being prepared.";
@@ -182,14 +183,125 @@ function renderBallot() {
   }
 
   panel.hidden = true;
-  form.hidden = false;
+  ballot.hidden = false;
+  $("#paid-vote-form").hidden = !selectedPurchaseNominee;
+  $("#payment-status-panel").hidden = !activePaymentId;
   $("#ballot-categories").innerHTML = groups.map((group, index) =>
-    '<fieldset class="ballot-category"><legend><span>' + String(index + 1).padStart(2, "0") + ' / ' + escapeHtml(group.category.title) + '</span><small>Choose one</small></legend>' +
-    '<div class="ballot-options">' + group.nominees.map((nominee) =>
-      '<label class="ballot-option"><input type="radio" name="category-' + escapeHtml(group.category.id) + '" value="' + escapeHtml(nominee.id) + '">' +
-      '<span class="ballot-option-name">' + escapeHtml(nominee.name) + '</span><span class="ballot-option-affiliation">' + escapeHtml(nominee.affiliation) + '</span><span class="ballot-radio" aria-hidden="true"></span></label>'
-    ).join("") + '</div></fieldset>'
+    '<section class="ballot-category"><div class="ballot-category-heading"><span>' +
+    String(index + 1).padStart(2, "0") + ' / ' + escapeHtml(group.category.title) +
+    '</span><small>' + group.nominees.length + (group.nominees.length === 1 ? " nominee" : " nominees") + '</small></div>' +
+    '<div class="paid-nominee-grid">' + group.nominees.map((nominee) => {
+      const initials = String(nominee.name || "MMU").trim().split(/\\s+/).slice(0, 2).map((part) => part[0] || "").join("").toUpperCase();
+      const image = nominee.profileImageUrl
+        ? '<img src="' + escapeHtml(nominee.profileImageUrl) + '" alt="" loading="lazy">'
+        : '<span class="paid-nominee-initials" aria-hidden="true">' + escapeHtml(initials) + '</span>';
+      return '<article class="paid-nominee-card"><div class="paid-nominee-photo">' + image + '</div>' +
+        '<div class="paid-nominee-copy"><h4>' + escapeHtml(nominee.name) + '</h4>' +
+        '<p>' + escapeHtml(nominee.affiliation) + '</p>' +
+        '<a href="' + escapeHtml(nominee.shareUrl || ("/nominee/" + nominee.id)) + '">View profile ↗</a>' +
+        '<button type="button" class="buy-votes-button" data-buy-nominee="' + escapeHtml(nominee.id) + '">Buy votes · KSh 10 each</button>' +
+        '</div></article>';
+    }).join("") + '</div></section>'
   ).join("");
+}
+
+let selectedPurchaseNominee = null;
+let activePaymentId = "";
+let paymentPollTimer = null;
+let paymentPollAttempts = 0;
+
+function selectPurchaseNominee(nomineeId) {
+  const nominee = appState.nominees.find((item) => item.id === nomineeId);
+  if (!nominee || activePaymentId) return;
+  selectedPurchaseNominee = nominee;
+  const category = appState.categories.find((item) => item.id === nominee.category);
+  $("#purchase-nominee-id").value = nominee.id;
+  $("#purchase-nominee-name").textContent = nominee.name;
+  $("#purchase-category").textContent = category?.title || "MMU Awards";
+  $("#paid-vote-form").hidden = false;
+  $("#payment-status-panel").hidden = true;
+  $("#vote-quantity").value = "1";
+  updateVoteTotal();
+  $("#paid-vote-form").scrollIntoView({
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    block: "center"
+  });
+}
+
+function updateVoteTotal() {
+  const input = $("#vote-quantity");
+  const quantity = Math.max(1, Math.min(100, Number(input.value) || 1));
+  const price = Number(appState?.votePriceKes) || 10;
+  $("#vote-total").textContent = "KSh " + (quantity * price).toLocaleString("en-KE");
+}
+
+function showPaymentStatus(payment) {
+  const panel = $("#payment-status-panel");
+  const title = $("#payment-status-title");
+  const copy = $("#payment-status-copy");
+  const check = $("#check-payment-status");
+  const submit = $("#mpesa-pay-button");
+
+  panel.hidden = false;
+  if (payment.status === "paid") {
+    title.textContent = "Payment confirmed.";
+    copy.textContent = payment.quantity + " vote" + (payment.quantity === 1 ? "" : "s") +
+      " for " + payment.nomineeName + " have been recorded. M-PESA receipt: " + payment.receipt + ".";
+    check.hidden = true;
+    submit.disabled = true;
+    submit.querySelector("span").textContent = "Votes recorded";
+    $("#payment-message").textContent = "Thank you. Your paid votes have been added.";
+    $("#payment-message").className = "form-feedback success";
+    if (paymentPollTimer) clearTimeout(paymentPollTimer);
+    return;
+  }
+
+  if (payment.status === "failed") {
+    title.textContent = "Payment not completed.";
+    copy.textContent = payment.message || "M-PESA did not complete this payment. You may try again.";
+    check.hidden = true;
+    submit.disabled = false;
+    submit.querySelector("span").textContent = "Try M-PESA again";
+    $("#payment-message").textContent = "No votes were added. A new payment can be started.";
+    $("#payment-message").className = "form-feedback error";
+    return;
+  }
+
+  if (payment.status === "review") {
+    title.textContent = "Payment needs a manual check.";
+    copy.textContent = payment.message || "The payment details need reconciliation. Please contact the awards team before trying another payment.";
+    check.hidden = true;
+    submit.disabled = true;
+    submit.querySelector("span").textContent = "Awaiting staff review";
+    $("#payment-message").textContent = "Do not pay again for this order until the awards team has checked it.";
+    $("#payment-message").className = "form-feedback error";
+    return;
+  }
+
+  title.textContent = "Waiting for M-PESA confirmation.";
+  copy.textContent = "Check your phone and complete the M-PESA prompt. Your votes will only be counted after payment is confirmed.";
+  check.hidden = false;
+  submit.disabled = true;
+  submit.querySelector("span").textContent = "Payment request sent";
+}
+
+async function checkPaymentStatus() {
+  if (!activePaymentId) return;
+  try {
+    const payment = await requestJson("/api/payments/" + encodeURIComponent(activePaymentId));
+    showPaymentStatus(payment);
+    if (["paid", "failed", "review"].includes(payment.status)) return;
+    if (paymentPollAttempts < 18) {
+      paymentPollAttempts += 1;
+      paymentPollTimer = setTimeout(checkPaymentStatus, 5000);
+    } else {
+      $("#payment-status-copy").textContent = "Still awaiting M-PESA confirmation. You can check again manually. Do not start another payment for this purchase.";
+      $("#check-payment-status").hidden = false;
+    }
+  } catch (error) {
+    $("#payment-status-copy").textContent = error.message;
+    $("#check-payment-status").hidden = false;
+  }
 }
 
 async function renderResults() {
@@ -237,16 +349,10 @@ $("#nominee-grid").addEventListener("click", async (event) => {
 
 function preselectSharedNominee() {
   const nomineeId = new URLSearchParams(window.location.search).get("nominee");
-  if (!nomineeId || appState?.phase !== "voting") return;
-  const inputs = [...$("#ballot-categories").querySelectorAll('input[type="radio"]')];
-  const selected = inputs.find((input) => input.value === nomineeId);
-  if (selected) {
-    selected.checked = true;
-    selected.closest(".ballot-option")?.scrollIntoView({
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-      block: "nearest"
-    });
-  }
+  if (!nomineeId || appState?.phase !== "voting" || !appState.paymentsEnabled) return;
+  const button = [...$("#ballot-categories").querySelectorAll("[data-buy-nominee]")]
+    .find((item) => item.dataset.buyNominee === nomineeId);
+  if (button) button.click();
 }
 
 function applyPhase() {
@@ -261,7 +367,7 @@ function applyPhase() {
     ? "Nominations are open. Voting follows after the awards team has reviewed the submissions and confirmed the shortlist."
     : appState.phase === "closed"
       ? "The voting window has closed. The final results are now available to view."
-      : "When the voting window opens, eligible campus voters can use their one-time code to recognise the nominees who have made a difference.";
+      : "Choose a nominee and purchase votes through M-PESA. Each vote costs KSh 10."
   renderNomination();
   renderNominees();
   renderBallot();
@@ -350,42 +456,75 @@ $("#nominee-reason").addEventListener("input", (event) => {
   $("#reason-count").textContent = String(event.currentTarget.value.length);
 });
 
-$("#ballot-form").addEventListener("submit", async (event) => {
+$("#ballot-categories").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-buy-nominee]");
+  if (button) selectPurchaseNominee(button.dataset.buyNominee);
+});
+
+$("#change-purchase-nominee").addEventListener("click", () => {
+  if (activePaymentId) return;
+  selectedPurchaseNominee = null;
+  $("#paid-vote-form").reset();
+  $("#paid-vote-form").hidden = true;
+  $("#payment-status-panel").hidden = true;
+  $("#payment-message").textContent = "";
+});
+
+$("#vote-quantity").addEventListener("input", updateVoteTotal);
+
+$("#paid-vote-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!selectedPurchaseNominee) return;
   const form = event.currentTarget;
-  const message = $("#ballot-message");
-  const submit = form.querySelector('[type="submit"]');
-  const choices = [...form.querySelectorAll('input[type="radio"]:checked')].map((input) => ({
-    category: input.name.slice("category-".length),
-    nomineeId: input.value
-  }));
-  if (!choices.length) {
-    message.textContent = "Choose at least one nominee before submitting your ballot.";
-    message.className = "form-feedback error";
+  const button = $("#mpesa-pay-button");
+  const quantity = Number($("#vote-quantity").value);
+  const phoneNumber = $("#mpesa-phone").value.trim();
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+    $("#payment-message").textContent = "Choose between 1 and 100 votes.";
+    $("#payment-message").className = "form-feedback error";
     return;
   }
-  const choiceNames = choices.map((choice) => appState.nominees.find((nominee) => nominee.id === choice.nomineeId)?.name).filter(Boolean);
-  if (!window.confirm("Submit your ballot for " + choiceNames.join(", ") + "? A used ballot code cannot be reused.")) return;
-  const values = new FormData(form);
-  submit.disabled = true;
-  submit.querySelector("span").textContent = "Recording your ballot…";
-  message.textContent = "";
-  try {
-    const result = await requestJson("/api/votes", {
-      method: "POST",
-      body: JSON.stringify({ token: values.get("token"), choices })
-    });
-    message.textContent = result.message;
-    message.className = "form-feedback success";
-    form.reset();
-    form.querySelectorAll("input").forEach((input) => { input.disabled = true; });
-    submit.querySelector("span").textContent = "Ballot recorded";
-  } catch (error) {
-    message.textContent = error.message;
-    message.className = "form-feedback error";
-    submit.disabled = false;
-    submit.querySelector("span").textContent = "Review and submit ballot";
+  if (!phoneNumber) {
+    $("#payment-message").textContent = "Enter the phone number that should receive the M-PESA prompt.";
+    $("#payment-message").className = "form-feedback error";
+    $("#mpesa-phone").focus();
+    return;
   }
+  const amount = quantity * (Number(appState.votePriceKes) || 10);
+  if (!window.confirm("Buy " + quantity + " vote" + (quantity === 1 ? "" : "s") + " for " +
+    selectedPurchaseNominee.name + " at KSh " + amount.toLocaleString("en-KE") +
+    "? An M-PESA prompt will be sent to " + phoneNumber + ".")) return;
+
+  button.disabled = true;
+  button.querySelector("span").textContent = "Sending M-PESA prompt…";
+  $("#payment-message").textContent = "Contacting M-PESA securely…";
+  $("#payment-message").className = "form-feedback";
+  try {
+    const response = await requestJson("/api/payments/mpesa/stkpush", {
+      method: "POST",
+      body: JSON.stringify({
+        nomineeId: selectedPurchaseNominee.id,
+        quantity,
+        phoneNumber
+      })
+    });
+    activePaymentId = response.paymentId;
+    paymentPollAttempts = 0;
+    if (paymentPollTimer) clearTimeout(paymentPollTimer);
+    showPaymentStatus(response);
+    checkPaymentStatus();
+  } catch (error) {
+    button.disabled = false;
+    button.querySelector("span").textContent = "Pay with M-PESA";
+    $("#payment-message").textContent = error.message;
+    $("#payment-message").className = "form-feedback error";
+  }
+});
+
+$("#check-payment-status").addEventListener("click", () => {
+  paymentPollAttempts = 0;
+  if (paymentPollTimer) clearTimeout(paymentPollTimer);
+  checkPaymentStatus();
 });
 
 $("#menu-toggle").addEventListener("click", (event) => {
