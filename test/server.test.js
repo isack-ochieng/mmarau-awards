@@ -421,10 +421,16 @@ test("only an exact successful Daraja callback credits paid votes, and duplicate
     collection(name) {
       if (name === "payments") return {
         findOne: async (query) => paymentRecords.find((item) =>
-          item.electionId === query.electionId && item.checkoutRequestId === query.checkoutRequestId
+          item.electionId === query.electionId &&
+          (query.checkoutRequestId ? item.checkoutRequestId === query.checkoutRequestId : item.paymentId === query.paymentId)
         ) || null,
         updateOne: async (query, update) => {
-          const record = paymentRecords.find((item) => item._id === query._id && ["initiating", "pending"].includes(item.status));
+          const record = paymentRecords.find((item) => {
+            if (item._id !== query._id) return false;
+            return Array.isArray(query.status?.$in)
+              ? query.status.$in.includes(item.status)
+              : item.status === query.status;
+          });
           if (!record) return { matchedCount: 0, modifiedCount: 0 };
           Object.assign(record, update.$set);
           return { matchedCount: 1, modifiedCount: 1 };
@@ -501,6 +507,21 @@ test("only an exact successful Daraja callback credits paid votes, and duplicate
     assert.equal(mismatchPayment.status, "review");
     assert.equal(votePurchases.length, 1);
     assert.ok(adminEvents.some((event) => event.type === "mpesa_payment_review"));
+
+    const reconciled = await call(base, "/api/admin/payments/" + mismatchPayment.paymentId + "/reconcile", {
+      method: "POST",
+      token: settings.adminToken,
+      body: {
+        decision: "paid",
+        mpesaReceiptNumber: "QKL123ABC5",
+        note: "Checked the M-PESA statement using the account reference, amount, time and payer details."
+      }
+    });
+    assert.equal(reconciled.status, 200);
+    assert.equal(mismatchPayment.status, "paid");
+    assert.equal(votePurchases.length, 2);
+    assert.equal(votePurchases[1].settlementSource, "manual_reconciliation");
+    assert.ok(adminEvents.some((event) => event.type === "mpesa_payment_manually_confirmed"));
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
