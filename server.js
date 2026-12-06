@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { access } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { createServer as httpCreateServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,45 +9,52 @@ import { MongoClient, ObjectId } from "mongodb";
 const root = path.dirname(fileURLToPath(import.meta.url));
 const publicRoot = path.join(root, "public");
 const maxBodyBytes = 16 * 1024;
-const categories = [
-  { id: "influential", title: "Most Influential Student", description: "For the student whose ideas and actions make a lasting difference." },
-  { id: "lecturer", title: "Best Lecturer", description: "Recognising a lecturer who makes learning inspiring and meaningful." },
-  { id: "popular", title: "Most Popular Student", description: "For someone whose warmth and spirit bring the campus together." },
-  { id: "leader", title: "Best Student Leader", description: "Celebrating thoughtful leadership and service to fellow students." },
-  { id: "club", title: "Best Club or Society", description: "For the student community making campus life more vibrant." },
-  { id: "support", title: "Most Supportive Staff Member", description: "Recognising a staff member who goes the extra mile for students." },
-  { id: "sports", title: "Sports Personality of the Year", description: "For dedication, sportsmanship, and campus pride." },
-  { id: "rising-star", title: "Rising Star", description: "A new face already making a remarkable impact." }
-];
+const allowedPhases = new Set(["draft", "nominations", "voting", "closed"]);
+const categories = JSON.parse(await readFile(path.join(root, "data", "award-categories.json"), "utf8"));
+const electionDefaults = JSON.parse(await readFile(path.join(root, "data", "election.json"), "utf8"));
 
 const mimeTypes = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
-  ".svg": "image/svg+xml"
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".json": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8"
 };
 
-function getSettings(env = process.env) {
-  const allowedPhases = new Set(["draft", "nominations", "voting", "closed"]);
+export function getSettings(env = process.env) {
   const configuredPhase = env.AWARDS_PHASE?.toLowerCase();
   return {
-    phase: allowedPhases.has(configuredPhase) ? configuredPhase : (env.MONGODB_URI ? "draft" : "nominations"),
-    electionId: env.AWARDS_ELECTION_ID || "mmu-awards-2026",
+    phase: allowedPhases.has(configuredPhase) ? configuredPhase : electionDefaults.defaultPhase,
+    electionId: env.AWARDS_ELECTION_ID || electionDefaults.electionId,
+    databaseName: env.MONGODB_DATABASE || electionDefaults.databaseName || "mmu_awards",
     voterHashSecret: env.VOTER_HASH_SECRET || "",
     adminToken: env.AWARDS_ADMIN_TOKEN || ""
   };
 }
 
 function sendJson(response, status, body) {
-  response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  response.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store"
+  });
   response.end(JSON.stringify(body));
 }
 
 function applySecurityHeaders(response) {
   response.setHeader("x-content-type-options", "nosniff");
-  response.setHeader("referrer-policy", "no-referrer");
+  response.setHeader("referrer-policy", "strict-origin-when-cross-origin");
   response.setHeader("x-frame-options", "DENY");
-  response.setHeader("content-security-policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+  response.setHeader("permissions-policy", "camera=(), microphone=(), geolocation=()");
+  response.setHeader(
+    "content-security-policy",
+    "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+  );
 }
 
 async function readJson(request) {
@@ -56,24 +63,22 @@ async function readJson(request) {
   for await (const chunk of request) {
     size += chunk.length;
     if (size > maxBodyBytes) {
-      const error = new Error("Request body is too large.");
-      error.status = 413;
-      throw error;
+      throw Object.assign(new Error("Request body is too large."), { status: 413 });
     }
     chunks.push(chunk);
   }
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Expected a JSON object.");
+    return parsed;
   } catch {
-    const error = new Error("Please send valid JSON.");
-    error.status = 400;
-    throw error;
+    throw Object.assign(new Error("Please send valid JSON."), { status: 400 });
   }
 }
 
 function requireText(value, label, maxLength) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > maxLength) {
-    throw Object.assign(new Error(`${label} is required and must be ${maxLength} characters or fewer.`), { status: 400 });
+    throw Object.assign(new Error(label + " is required and must be " + maxLength + " characters or fewer."), { status: 400 });
   }
   return value.trim();
 }
@@ -93,16 +98,43 @@ function mapNomination(nomination) {
     name: nomination.name,
     affiliation: nomination.affiliation,
     reason: nomination.reason,
-    status: nomination.status
+    status: nomination.status,
+    submittedAt: nomination.submittedAt instanceof Date ? nomination.submittedAt.toISOString() : nomination.submittedAt || null,
+    reviewedAt: nomination.reviewedAt instanceof Date ? nomination.reviewedAt.toISOString() : nomination.reviewedAt || null
   };
 }
 
 export function createApp({ database = null, mongoClient = null, settings = getSettings() } = {}) {
-  const preview = { nominations: [], ballots: [], voterTokens: new Map() };
+  const preview = { nominations: [], ballots: [], voterTokens: new Map(), events: [] };
+
+  async function currentPhase() {
+    if (!database) return settings.phase;
+    const election = await database.collection("elections").findOne({ _id: settings.electionId }, { projection: { phase: 1 } });
+    return allowedPhases.has(election?.phase) ? election.phase : settings.phase;
+  }
+
+  async function currentCategories() {
+    if (database) {
+      const stored = await database.collection("categories")
+        .find({ electionId: settings.electionId, active: { $ne: false } })
+        .sort({ sortOrder: 1 })
+        .toArray();
+      if (stored.length) {
+        return stored.map((item) => ({
+          id: item.categoryId,
+          title: item.title,
+          description: item.description,
+          symbol: item.symbol || "✦",
+          sortOrder: item.sortOrder
+        }));
+      }
+    }
+    return categories;
+  }
 
   function hashVoterToken(token) {
     return createHmac("sha256", settings.voterHashSecret || "preview-only")
-      .update(`${settings.electionId}:${token}`)
+      .update(settings.electionId + ":" + token)
       .digest("hex");
   }
 
@@ -133,23 +165,76 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       .sort((a, b) => b.votes - a.votes || a.name.localeCompare(b.name));
   }
 
+  async function recordAdminEvent(event) {
+    const record = { electionId: settings.electionId, ...event, createdAt: new Date() };
+    if (database) await database.collection("adminEvents").insertOne(record);
+    else preview.events.push(record);
+  }
+
+  async function adminOverview() {
+    const phase = await currentPhase();
+    if (database) {
+      const [pending, approved, rejected, tokensIssued, tokensRedeemed, ballotsSubmitted] = await Promise.all([
+        database.collection("nominations").countDocuments({ electionId: settings.electionId, status: "pending" }),
+        database.collection("nominations").countDocuments({ electionId: settings.electionId, status: "approved" }),
+        database.collection("nominations").countDocuments({ electionId: settings.electionId, status: "rejected" }),
+        database.collection("voterTokens").countDocuments({ electionId: settings.electionId }),
+        database.collection("voterTokens").countDocuments({ electionId: settings.electionId, redeemedAt: { $ne: null } }),
+        database.collection("ballots").countDocuments({ electionId: settings.electionId })
+      ]);
+      return {
+        phase,
+        electionId: settings.electionId,
+        title: electionDefaults.title,
+        summary: { pending, approved, rejected, tokensIssued, tokensRedeemed, ballotsSubmitted }
+      };
+    }
+    const nominations = preview.nominations.filter((entry) => entry.electionId === settings.electionId);
+    const tokens = [...preview.voterTokens.values()];
+    return {
+      phase,
+      electionId: settings.electionId,
+      title: electionDefaults.title,
+      summary: {
+        pending: nominations.filter((entry) => entry.status === "pending").length,
+        approved: nominations.filter((entry) => entry.status === "approved").length,
+        rejected: nominations.filter((entry) => entry.status === "rejected").length,
+        tokensIssued: tokens.length,
+        tokensRedeemed: tokens.filter((entry) => entry.redeemed).length,
+        ballotsSubmitted: preview.ballots.filter((entry) => entry.electionId === settings.electionId).length
+      }
+    };
+  }
+
   async function handleApi(request, response, url) {
     const { pathname } = url;
+
+    if (request.method === "GET" && pathname === "/api/health") {
+      if (!database) return sendJson(response, 503, { status: "degraded", storageMode: "preview" });
+      await database.command({ ping: 1 });
+      return sendJson(response, 200, { status: "ok", storageMode: "mongodb" });
+    }
+
     if (request.method === "GET" && pathname === "/api/state") {
-      const nominees = await approvedNominations();
+      const [phase, nominees, awardCategories] = await Promise.all([
+        currentPhase(),
+        approvedNominations(),
+        currentCategories()
+      ]);
       return sendJson(response, 200, {
-        phase: settings.phase,
-        categories,
-        nominees,
+        phase,
+        categories: awardCategories,
+        nominees: ["voting", "closed"].includes(phase) ? nominees : [],
         storageMode: database ? "mongodb" : "preview",
         votingReady: Boolean(settings.adminToken && (!database || settings.voterHashSecret.length >= 32))
       });
     }
 
     if (request.method === "POST" && pathname === "/api/nominations") {
-      if (settings.phase !== "nominations") return sendJson(response, 409, { error: "Nominations are not open right now." });
+      if (await currentPhase() !== "nominations") return sendJson(response, 409, { error: "Nominations are not open right now." });
       const body = await readJson(request);
-      const category = categories.find((item) => item.id === body.category);
+      const awardCategories = await currentCategories();
+      const category = awardCategories.find((item) => item.id === body.category);
       if (!category) return sendJson(response, 400, { error: "Choose a valid award category." });
       if (body.consent !== true) return sendJson(response, 400, { error: "Please confirm the nominee has agreed to be considered." });
       const entry = {
@@ -166,13 +251,14 @@ export function createApp({ database = null, mongoClient = null, settings = getS
     }
 
     if (request.method === "POST" && pathname === "/api/votes") {
-      if (settings.phase !== "voting") return sendJson(response, 409, { error: "Voting is not open right now." });
+      if (await currentPhase() !== "voting") return sendJson(response, 409, { error: "Voting is not open right now." });
       if (!settings.adminToken || (database && settings.voterHashSecret.length < 32)) {
         return sendJson(response, 503, { error: "Voting is not configured yet. Please contact the awards team." });
       }
       const body = await readJson(request);
       const token = requireText(body.token, "Campus ballot code", 128);
-      if (!Array.isArray(body.choices) || body.choices.length < 1 || body.choices.length > categories.length) {
+      const awardCategories = await currentCategories();
+      if (!Array.isArray(body.choices) || body.choices.length < 1 || body.choices.length > awardCategories.length) {
         return sendJson(response, 400, { error: "Choose at least one nominee before submitting your ballot." });
       }
       const nominees = await approvedNominations();
@@ -180,7 +266,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       const seenCategories = new Set();
       const choices = body.choices.map((choice) => {
         const nominee = nomineeById.get(choice?.nomineeId);
-        if (!nominee || !categories.some((category) => category.id === choice?.category && category.id === nominee.category)) {
+        if (!nominee || !awardCategories.some((category) => category.id === choice?.category && category.id === nominee.category)) {
           throw Object.assign(new Error("Choose an approved nominee for each selected category."), { status: 400 });
         }
         if (seenCategories.has(choice.category)) {
@@ -205,8 +291,6 @@ export function createApp({ database = null, mongoClient = null, settings = getS
             }
             await database.collection("ballots").insertOne(ballot, { session });
           });
-        } catch (error) {
-          throw error;
         } finally {
           await session.endSession();
         }
@@ -219,9 +303,45 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       return sendJson(response, 201, { message: "Your ballot has been recorded. Thank you for celebrating campus excellence." });
     }
 
-    if (request.method === "POST" && pathname === "/api/admin/voter-tokens") {
+    if (pathname.startsWith("/api/admin/")) {
       if (!adminAuthorized(request, settings.adminToken)) return sendJson(response, 401, { error: "Staff access required." });
-      if (database && settings.voterHashSecret.length < 32) return sendJson(response, 503, { error: "Configure a voter token hash secret of at least 32 characters first." });
+    }
+
+    if (request.method === "GET" && pathname === "/api/admin/overview") {
+      return sendJson(response, 200, await adminOverview());
+    }
+
+    if (request.method === "POST" && pathname === "/api/admin/phase") {
+      const body = await readJson(request);
+      const phase = String(body.phase || "").toLowerCase();
+      if (!allowedPhases.has(phase)) return sendJson(response, 400, { error: "Choose a valid election phase." });
+      const previousPhase = await currentPhase();
+      if (database) {
+        await database.collection("elections").updateOne(
+          { _id: settings.electionId },
+          { $set: { phase, updatedAt: new Date() }, $setOnInsert: { title: electionDefaults.title, createdAt: new Date() } },
+          { upsert: true }
+        );
+      } else {
+        settings.phase = phase;
+      }
+      await recordAdminEvent({ type: "phase_changed", from: previousPhase, to: phase });
+      return sendJson(response, 200, { message: "Election phase changed to " + phase + ".", phase });
+    }
+
+    if (request.method === "GET" && pathname === "/api/admin/nominations") {
+      const filter = url.searchParams.get("status") || "pending";
+      if (!["pending", "approved", "rejected"].includes(filter)) return sendJson(response, 400, { error: "Invalid nomination status." });
+      const entries = database
+        ? await database.collection("nominations").find({ electionId: settings.electionId, status: filter }).sort({ submittedAt: 1 }).toArray()
+        : preview.nominations.filter((entry) => entry.electionId === settings.electionId && entry.status === filter);
+      return sendJson(response, 200, { nominations: entries.map(mapNomination) });
+    }
+
+    if (request.method === "POST" && pathname === "/api/admin/voter-tokens") {
+      if (!settings.adminToken || (database && settings.voterHashSecret.length < 32)) {
+        return sendJson(response, 503, { error: "Configure the required voting secrets before issuing ballot codes." });
+      }
       const body = await readJson(request);
       const count = Number(body.count);
       if (!Number.isInteger(count) || count < 1 || count > 100) {
@@ -236,50 +356,45 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       }));
       if (database) await database.collection("voterTokens").insertMany(records);
       else records.forEach((record) => preview.voterTokens.set(record.tokenHash, { redeemed: false }));
+      await recordAdminEvent({ type: "voter_codes_issued", count });
       return sendJson(response, 201, { tokens });
     }
 
-    if (request.method === "GET" && pathname === "/api/results") {
-      if (settings.phase !== "closed") return sendJson(response, 403, { error: "Results will be shared after voting closes." });
-      return sendJson(response, 200, { results: await getResults() });
-    }
-
-    if (pathname === "/api/admin/nominations" && request.method === "GET") {
-      if (!adminAuthorized(request, settings.adminToken)) return sendJson(response, 401, { error: "Staff access required." });
-      const filter = url.searchParams.get("status") || "pending";
-      if (!["pending", "approved"].includes(filter)) return sendJson(response, 400, { error: "Invalid nomination status." });
-      const entries = database
-        ? await database.collection("nominations").find({ electionId: settings.electionId, status: filter }).sort({ submittedAt: 1 }).toArray()
-        : preview.nominations.filter((entry) => entry.electionId === settings.electionId && entry.status === filter);
-      return sendJson(response, 200, { nominations: entries.map(mapNomination) });
-    }
-
-    const approveMatch = pathname.match(/^\/api\/admin\/nominations\/([a-f\d-]+)\/approve$/i);
-    if (request.method === "POST" && approveMatch) {
-      if (!adminAuthorized(request, settings.adminToken)) return sendJson(response, 401, { error: "Staff access required." });
-      const id = approveMatch[1];
+    const reviewMatch = pathname.match(/^\/api\/admin\/nominations\/([a-f\d-]+)\/(approve|reject)$/i);
+    if (request.method === "POST" && reviewMatch) {
+      const [, id, action] = reviewMatch;
+      const status = action === "approve" ? "approved" : "rejected";
       if (database) {
         if (!ObjectId.isValid(id)) return sendJson(response, 404, { error: "Nomination not found." });
         const result = await database.collection("nominations").updateOne(
           { _id: new ObjectId(id), electionId: settings.electionId, status: "pending" },
-          { $set: { status: "approved", reviewedAt: new Date() } }
+          { $set: { status, reviewedAt: new Date() } }
         );
         if (!result.modifiedCount) return sendJson(response, 404, { error: "Pending nomination not found." });
       } else {
         const entry = preview.nominations.find((item) => item.id === id && item.electionId === settings.electionId && item.status === "pending");
         if (!entry) return sendJson(response, 404, { error: "Pending nomination not found." });
-        entry.status = "approved";
+        entry.status = status;
+        entry.reviewedAt = new Date().toISOString();
       }
-      return sendJson(response, 200, { message: "Nomination approved." });
+      await recordAdminEvent({ type: "nomination_" + status, nominationId: id });
+      return sendJson(response, 200, { message: "Nomination " + status + "." });
     }
 
     return sendJson(response, 404, { error: "Not found." });
   }
 
-  async function serveStatic(response, pathname) {
-    const requested = pathname === "/" ? "index.html" : decodeURIComponent(pathname.slice(1));
+  async function serveStatic(response, pathname, method) {
+    let requested;
+    try {
+      requested = pathname === "/" ? "index.html" : decodeURIComponent(pathname.replace(/^\/+/, ""));
+    } catch {
+      response.writeHead(400);
+      return response.end("Bad request");
+    }
+    if (requested === "admin" || requested === "admin/") requested = "admin.html";
     const file = path.resolve(publicRoot, requested);
-    if (!file.startsWith(`${publicRoot}${path.sep}`)) {
+    if (file !== publicRoot && !file.startsWith(publicRoot + path.sep)) {
       response.writeHead(404);
       return response.end("Not found");
     }
@@ -291,8 +406,9 @@ export function createApp({ database = null, mongoClient = null, settings = getS
     }
     response.writeHead(200, {
       "content-type": mimeTypes[path.extname(file)] || "application/octet-stream",
-      "cache-control": "no-cache"
+      "cache-control": path.extname(file) === ".png" ? "public, max-age=86400" : "no-cache"
     });
+    if (method === "HEAD") return response.end();
     createReadStream(file).pipe(response);
   }
 
@@ -301,24 +417,68 @@ export function createApp({ database = null, mongoClient = null, settings = getS
     try {
       const url = new URL(request.url, "http://localhost");
       if (url.pathname.startsWith("/api/")) await handleApi(request, response, url);
-      else if (request.method === "GET" || request.method === "HEAD") await serveStatic(response, url.pathname);
+      else if (request.method === "GET" || request.method === "HEAD") await serveStatic(response, url.pathname, request.method);
       else sendJson(response, 405, { error: "Method not allowed." });
     } catch (error) {
       if (!response.headersSent) sendJson(response, error.status || 500, { error: error.status ? error.message : "Something went wrong. Please try again." });
       else response.destroy();
+      if (process.env.NODE_ENV !== "test") console.error("Request failed:", error.status || 500, error.status ? error.message : "Internal error");
     }
   });
 }
 
-export async function connectToMongo(uri) {
-  const client = new MongoClient(uri);
+export async function connectToMongo(uri, settings = getSettings()) {
+  if (typeof uri !== "string" || !/^mongodb(\+srv)?:\/\//i.test(uri.trim())) {
+    throw new Error("MONGODB_URI must begin with mongodb:// or mongodb+srv://.");
+  }
+  const client = new MongoClient(uri.trim(), { serverSelectionTimeoutMS: 12000 });
   await client.connect();
-  const database = client.db(process.env.MONGODB_DATABASE || "mmu_awards");
+  const database = client.db(settings.databaseName);
+  const now = new Date();
+
   await Promise.all([
-    database.collection("nominations").createIndex({ electionId: 1, status: 1, category: 1 }),
+    database.collection("nominations").createIndex({ electionId: 1, status: 1, submittedAt: 1 }),
+    database.collection("nominations").createIndex({ electionId: 1, category: 1 }),
     database.collection("voterTokens").createIndex({ electionId: 1, tokenHash: 1 }, { unique: true }),
-    database.collection("ballots").createIndex({ electionId: 1 })
+    database.collection("voterTokens").createIndex({ electionId: 1, redeemedAt: 1 }),
+    database.collection("ballots").createIndex({ electionId: 1, submittedAt: 1 }),
+    database.collection("categories").createIndex({ electionId: 1, categoryId: 1 }, { unique: true }),
+    database.collection("adminEvents").createIndex({ electionId: 1, createdAt: -1 })
   ]);
+
+  await database.collection("elections").updateOne(
+    { _id: settings.electionId },
+    {
+      $setOnInsert: {
+        title: electionDefaults.title,
+        phase: settings.phase,
+        createdAt: now,
+        updatedAt: now
+      }
+    },
+    { upsert: true }
+  );
+
+  await database.collection("categories").bulkWrite(categories.map((category) => ({
+    updateOne: {
+      filter: { electionId: settings.electionId, categoryId: category.id },
+      update: {
+        $setOnInsert: {
+          electionId: settings.electionId,
+          categoryId: category.id,
+          title: category.title,
+          description: category.description,
+          symbol: category.symbol,
+          sortOrder: category.sortOrder,
+          active: true,
+          createdAt: now
+        }
+      },
+      upsert: true
+    }
+  })));
+
+  await database.command({ ping: 1 });
   return { client, database };
 }
 
@@ -328,7 +488,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   let mongoClient = null;
   if (process.env.MONGODB_URI) {
     try {
-      ({ database, client: mongoClient } = await connectToMongo(process.env.MONGODB_URI));
+      ({ database, client: mongoClient } = await connectToMongo(process.env.MONGODB_URI, settings));
+      console.log("MongoDB connected and indexes verified.");
     } catch (error) {
       console.error("Could not connect to MongoDB:", error.message);
       process.exit(1);
@@ -336,7 +497,20 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   } else {
     console.warn("MONGODB_URI is not set. Running in preview mode; data is temporary.");
   }
+
   const server = createApp({ database, mongoClient, settings });
   const port = Number(process.env.PORT) || 3000;
-  server.listen(port, "0.0.0.0", () => console.log(`MMU Awards listening on ${port} (${database ? "MongoDB" : "preview"} mode)`));
+  server.listen(port, "0.0.0.0", () => {
+    console.log("MMU Awards listening on " + port + " (" + (database ? "MongoDB" : "preview") + " mode)");
+  });
+
+  async function shutdown(signal) {
+    console.log(signal + " received; shutting down gracefully.");
+    server.close(async () => {
+      if (mongoClient) await mongoClient.close();
+      process.exit(0);
+    });
+  }
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 }

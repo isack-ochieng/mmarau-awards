@@ -514,3 +514,39 @@ At the end of each task, report in this order:
 4. **Outstanding:** concrete defects, missing decisions, or release blockers.
 
 Be direct. Do not bury failures, overstate verification, invent progress, or claim that an external service was configured unless it was actually inspected and changed.
+
+
+## 16. Current implementation update — December 2026
+
+The current implementation has moved beyond the initial single-page shell. Re-read the current source before making further changes.
+
+### Current design and assets
+- The supplied Maasai Mara University logo is stored at `public/mmarau-logo.png`. Use it in the public masthead and footer without recolouring or distorting it.
+- The public experience is implemented in `public/index.html`, `public/styles.css`, and `public/app.js`.
+- The independent staff workspace is served at `/admin` from `public/admin.html`, styled by `public/admin.css`, and powered by `public/admin.js`.
+- The design system uses golden/beige and brick red as the principal identity, with green and Mara River blue as supporting colours. HEX values remain considered implementation approximations, not formal university digital brand values.
+- The public footer credits Isack Ochieng and links to the supplied portfolio and this project repository. Preserve the credit links unless the owner asks to change them.
+
+### MongoDB bootstrap and source JSON
+- `data/award-categories.json` is the version-controlled source for the eight award categories.
+- `data/election.json` contains safe initial election metadata and the default initial phase. It contains no participant data or secrets.
+- MongoDB stores election documents in `elections`, category documents in `categories`, nominations in `nominations`, token hashes in `voterTokens`, ballots in `ballots`, and administrative events in `adminEvents`.
+- On startup, `connectToMongo` creates the required indexes and inserts the election/category bootstrap records when missing. It does not wipe existing nominations, codes, or ballots.
+- `npm run seed:db` runs `scripts/seed-mongo.js`. It requires a valid MONGODB_URI and preserves an existing election's phase; it updates the configured category labels/descriptions/order and creates the expected indexes.
+- The current election phase is persisted in MongoDB after bootstrap. AWARDS_PHASE only supplies the initial phase when the election record is first created. Subsequent authorised phase changes are made through the staff API and survive service restarts.
+
+### Current staff API
+- `GET /api/admin/overview` returns phase and operational counts.
+- `GET /api/admin/nominations?status=pending|approved|rejected` returns the selected review queue.
+- `POST /api/admin/nominations/:id/approve` approves a pending nomination.
+- `POST /api/admin/nominations/:id/reject` rejects a pending nomination.
+- `POST /api/admin/voter-tokens` creates one-time ballot codes and records a code-issuance event.
+- `POST /api/admin/phase` changes the persisted election phase and records an administrative event.
+- Every route under /api/admin/ requires the AWARDS_ADMIN_TOKEN bearer credential.
+- The browser staff token is held only in page memory and is not saved to localStorage, sessionStorage, cookies, or a URL.
+
+### Operations and CI
+- Configure Render's health check path as `/api/health` when using Render's health-check setting. The endpoint returns HTTP 200 only when the process has a connected MongoDB database; preview storage is reported as degraded.
+- Render continues to use `npm install` and `npm start`. No frontend build is required.
+- `.github/workflows/ci.yml` runs `npm ci` and `npm test` for pushes and pull requests targeting main.
+- Tests now cover the public and staff pages, phase controls, review/rejection, election isolation, code use, and results visibility. Do not claim they pass until CI or a local run confirms it.

@@ -1,0 +1,58 @@
+[
+  {
+    "id": "influential",
+    "title": "Most Influential Student",
+    "description": "For the student whose ideas, initiative and actions leave a lasting mark on campus.",
+    "symbol": "✦",
+    "sortOrder": 1
+  },
+  {
+    "id": "lecturer",
+    "title": "Best Lecturer",
+    "description": "For the lecturer who makes learning meaningful, challenging and inspiring.",
+    "symbol": "✧",
+    "sortOrder": 2
+  },
+  {
+    "id": "popular",
+    "title": "Most Popular Student",
+    "description": "Celebrating the student whose warmth and spirit bring the campus community together.",
+    "symbol": "◈",
+    "sortOrder": 3
+  },
+  {
+    "id": "leader",
+    "title": "Best Student Leader",
+    "description": "For thoughtful leadership, representation and service to fellow students.",
+    "symbol": "✥",
+    "sortOrder": 4
+  },
+  {
+    "id": "club",
+    "title": "Best Club or Society",
+    "description": "Recognising the community that makes student life more vibrant and connected.",
+    "symbol": "✺",
+    "sortOrder": 5
+  },
+  {
+    "id": "support",
+    "title": "Most Supportive Staff Member",
+    "description": "For the staff member whose care and dedication make a real difference.",
+    "symbol": "❋",
+    "sortOrder": 6
+  },
+  {
+    "id": "sports",
+    "title": "Sports Personality of the Year",
+    "description": "Celebrating discipline, sportsmanship and pride in representing the university.",
+    "symbol": "✪",
+    "sortOrder": 7
+  },
+  {
+    "id": "rising-star",
+    "title": "Rising Star",
+    "description": "For a new voice already making an exceptional contribution to campus life.",
+    "symbol": "✷",
+    "sortOrder": 8
+  }
+]

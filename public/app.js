@@ -1,169 +1,168 @@
-const $ = (selector) => document.querySelector(selector);
-const nominationForm = $("#nomination-form");
-const ballotForm = $("#ballot-form");
-const categoryGrid = $("#category-grid");
-const categorySelect = $("#nominee-category");
-const phaseLabels = {
-  draft: "The awards are getting ready",
-  nominations: "Nominations are open",
-  voting: "Voting is open",
-  closed: "Voting has closed"
+const $ = (selector, root = document) => root.querySelector(selector);
+const phaseCopy = {
+  draft: { label: "The awards are being prepared", title: "The shortlist is on its way.", description: "The awards team is preparing this year's celebration. Nominations will open when the process is confirmed.", action: "Discover the awards" },
+  nominations: { label: "Nominations are open", title: "The shortlist is on its way.", description: "Put forward the people who make campus better. Every nomination is reviewed by the awards team.", action: "Make a nomination" },
+  voting: { label: "Voting is open", title: "Your campus. Your choice.", description: "The approved nominees are ready. Cast your ballot using your one-time campus code.", action: "Meet the nominees" },
+  closed: { label: "Voting has closed", title: "The campus has spoken.", description: "The voting window has closed. The results are ready to be shared.", action: "See the results" }
 };
-let appState;
+const symbols = ["✦", "✧", "◈", "✥", "✺", "❋", "✪", "✷"];
+let appState = null;
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[character]);
 }
 
 async function requestJson(url, options = {}) {
   const response = await fetch(url, {
     ...options,
-    headers: { "content-type": "application/json", ...(options.headers || {}) }
+    headers: { ...(options.body ? { "content-type": "application/json" } : {}), ...(options.headers || {}) }
   });
-  const payload = await response.json();
+  const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error || "Something went wrong. Please try again.");
   return payload;
 }
 
 function renderCategories() {
-  const nomineeCount = (categoryId) => appState.nominees.filter((person) => person.category === categoryId).length;
-  categoryGrid.innerHTML = appState.categories.map((category, index) => {
-    const count = nomineeCount(category.id);
-    const emptyLabel = appState.phase === "draft"
-      ? "Coming soon"
-      : appState.phase === "nominations"
-        ? "Nominations welcome"
-        : appState.phase === "voting"
-          ? "No approved nominees"
-          : "No nominees announced";
-    return `<article class="category-card category-card-${index + 1}">
-      <div class="category-card-top"><span class="category-index">0${index + 1}</span><span class="category-symbol" aria-hidden="true">${["✳", "✦", "◌", "↗", "✺", "✷", "◈", "✧"][index]}</span></div>
-      <h3>${escapeHtml(category.title)}</h3>
-      <p>${escapeHtml(category.description)}</p>
-      <div class="category-card-foot"><span>${count ? `${count} approved ${count === 1 ? "nominee" : "nominees"}` : emptyLabel}</span><span aria-hidden="true">↗</span></div>
-    </article>`;
+  const grid = $("#category-grid");
+  const select = $("#nominee-category");
+  grid.innerHTML = appState.categories.map((category, index) => {
+    const count = appState.nominees.filter((nominee) => nominee.category === category.id).length;
+    const status = appState.phase === "nominations" ? "Nominations welcome" :
+      appState.phase === "voting" ? (count ? count + (count === 1 ? " nominee" : " nominees") : "Awaiting shortlist") :
+      appState.phase === "closed" ? (count ? count + (count === 1 ? " nominee" : " nominees") : "No nominees announced") : "Coming soon";
+    return '<article class="category-card">' +
+      '<div class="category-card-top"><span class="category-number">' + String(index + 1).padStart(2, "0") + '</span><span class="category-icon" aria-hidden="true">' + escapeHtml(category.symbol || symbols[index % symbols.length]) + '</span></div>' +
+      '<h3>' + escapeHtml(category.title) + '</h3><p>' + escapeHtml(category.description) + '</p>' +
+      '<div class="category-card-bottom"><span>' + escapeHtml(status) + '</span><span aria-hidden="true">↗</span></div></article>';
   }).join("");
-  categorySelect.innerHTML = `<option value="">Choose a category</option>${appState.categories.map((category) => `<option value="${escapeHtml(category.id)}">${escapeHtml(category.title)}</option>`).join("")}`;
+  select.innerHTML = '<option value="">Choose an award</option>' + appState.categories.map((category) =>
+    '<option value="' + escapeHtml(category.id) + '">' + escapeHtml(category.title) + '</option>'
+  ).join("");
 }
 
-async function renderVoting() {
-  const title = $("#vote-title");
-  const description = $("#vote-description");
-  const kicker = $("#vote-kicker");
-  const votePanel = $("#vote-panel");
-  const resultsPanel = $("#results-panel");
-  votePanel.hidden = false;
-  ballotForm.hidden = true;
-  resultsPanel.hidden = true;
+function renderNominees() {
+  const wrap = $("#nominees-wrap");
+  const grid = $("#nominee-grid");
+  const visible = ["voting", "closed"].includes(appState.phase) && appState.nominees.length > 0;
+  wrap.hidden = !visible;
+  if (!visible) return;
+  grid.innerHTML = appState.nominees.map((nominee, index) => {
+    const category = appState.categories.find((item) => item.id === nominee.category);
+    return '<article class="nominee-card"><span class="nominee-number">' + String(index + 1).padStart(2, "0") + '</span>' +
+      '<span class="nominee-star" aria-hidden="true">✦</span><h3>' + escapeHtml(nominee.name) + '</h3>' +
+      '<p>' + escapeHtml(nominee.affiliation) + '</p><div class="nominee-category">' + escapeHtml(category?.title || "MMU Awards") + '</div></article>';
+  }).join("");
+}
 
-  if (appState.phase === "draft") {
-    kicker.textContent = "COMING SOON";
-    title.textContent = "The awards are getting ready.";
-    description.textContent = "The awards team will share nomination and voting dates once everything is in place.";
-    return;
+function renderNomination() {
+  const open = appState.phase === "nominations";
+  $("#nomination-form").hidden = !open;
+  $("#nomination-closed-panel").hidden = open;
+  if (!open) {
+    const copy = appState.phase === "voting"
+      ? ["Nominations have closed.", "The shortlist is ready. Meet the approved nominees and cast your vote.", "#vote", "Go to voting"]
+      : appState.phase === "closed"
+        ? ["Nominations and voting have closed.", "This awards cycle has reached its conclusion. Explore the categories and celebrate the campus community.", "#vote", "See the results"]
+        : ["The moment is being prepared.", "The awards team will announce when nominations are open. In the meantime, think about the people you would like to recognise.", "#awards", "Explore the awards"];
+    $("#nomination-closed-title").textContent = copy[0];
+    $("#nomination-closed-copy").textContent = copy[1];
+    $("#nomination-closed-link").href = copy[2];
+    $("#nomination-closed-link").innerHTML = copy[3] + ' <span aria-hidden="true">↗</span>';
   }
-  if (appState.phase === "nominations") {
-    kicker.textContent = "UP NEXT";
-    title.textContent = "The nominees are getting ready.";
-    description.textContent = "Approved nominees will appear here when the voting window opens.";
-    return;
-  }
-  if (appState.phase === "voting" && !appState.votingReady) {
-    kicker.textContent = "ALMOST READY";
-    title.textContent = "Voting needs a little setup.";
-    description.textContent = "The awards team needs to configure eligibility checks and issue one-time ballot codes before voting begins.";
-    return;
-  }
-  if (appState.phase === "voting") {
-    const nomineesByCategory = appState.categories.map((category) => ({
-      category,
-      nominees: appState.nominees.filter((nominee) => nominee.category === category.id)
-    })).filter(({ nominees }) => nominees.length);
-    if (!nomineesByCategory.length) {
-      kicker.textContent = "NOMINEE REVIEW";
-      title.textContent = "The nominee list is taking shape.";
-      description.textContent = "There are no approved nominees to vote for yet. Check back soon.";
-      return;
-    }
-    votePanel.hidden = true;
-    ballotForm.hidden = false;
-    $("#ballot-categories").innerHTML = nomineesByCategory.map(({ category, nominees }, index) => `
-      <fieldset class="ballot-category">
-        <legend><span class="section-kicker">CATEGORY 0${index + 1}</span><strong>${escapeHtml(category.title)}</strong></legend>
-        <div class="ballot-options">${nominees.map((nominee) => `
-          <label class="ballot-option"><input type="radio" name="category-${escapeHtml(category.id)}" value="${escapeHtml(nominee.id)}">
-            <span class="ballot-option-copy"><strong>${escapeHtml(nominee.name)}</strong><small>${escapeHtml(nominee.affiliation)}</small></span><span class="radio-mark" aria-hidden="true"></span>
-          </label>`).join("")}</div>
-      </fieldset>`).join("");
+}
+
+function renderBallot() {
+  const panel = $("#vote-panel");
+  const form = $("#ballot-form");
+  const results = $("#results-panel");
+  panel.hidden = false;
+  form.hidden = true;
+  results.hidden = true;
+
+  if (appState.phase === "closed") {
+    panel.hidden = true;
+    results.hidden = false;
+    renderResults();
     return;
   }
 
-  votePanel.hidden = true;
-  resultsPanel.hidden = false;
-  kicker.textContent = "THE CAMPUS HAS SPOKEN";
-  title.textContent = "Celebrating this year's nominees.";
-  description.textContent = "Results are in. Thank you to everyone who took part.";
+  if (appState.phase !== "voting") {
+    $("#vote-kicker").textContent = appState.phase === "draft" ? "COMING SOON" : "UP NEXT";
+    $("#vote-title").textContent = phaseCopy[appState.phase].title;
+    $("#vote-description").textContent = phaseCopy[appState.phase].description;
+    return;
+  }
+
+  if (!appState.votingReady) {
+    $("#vote-kicker").textContent = "ALMOST READY";
+    $("#vote-title").textContent = "Voting needs a little setup.";
+    $("#vote-description").textContent = "The awards team must configure the voting secrets and issue codes after checking the eligible campus roster.";
+    return;
+  }
+
+  const groups = appState.categories.map((category) => ({
+    category,
+    nominees: appState.nominees.filter((nominee) => nominee.category === category.id)
+  })).filter((group) => group.nominees.length);
+  if (!groups.length) {
+    $("#vote-kicker").textContent = "THE SHORTLIST";
+    $("#vote-title").textContent = "The nominees are being prepared.";
+    $("#vote-description").textContent = "The approved shortlist will appear here before voting begins.";
+    return;
+  }
+
+  panel.hidden = true;
+  form.hidden = false;
+  $("#ballot-categories").innerHTML = groups.map((group, index) =>
+    '<fieldset class="ballot-category"><legend><span>' + String(index + 1).padStart(2, "0") + ' / ' + escapeHtml(group.category.title) + '</span><small>Choose one</small></legend>' +
+    '<div class="ballot-options">' + group.nominees.map((nominee) =>
+      '<label class="ballot-option"><input type="radio" name="category-' + escapeHtml(group.category.id) + '" value="' + escapeHtml(nominee.id) + '">' +
+      '<span class="ballot-option-name">' + escapeHtml(nominee.name) + '</span><span class="ballot-option-affiliation">' + escapeHtml(nominee.affiliation) + '</span><span class="ballot-radio" aria-hidden="true"></span></label>'
+    ).join("") + '</div></fieldset>'
+  ).join("");
+}
+
+async function renderResults() {
+  const list = $("#results-list");
+  list.innerHTML = '<p class="results-loading">Gathering the final count…</p>';
   try {
     const { results } = await requestJson("/api/results");
-    $("#results-list").innerHTML = results.length ? results.map((item) => `
-      <div class="result-row"><span><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(appState.categories.find((category) => category.id === item.category)?.title || "")}</small></span><b>${item.votes} ${item.votes === 1 ? "vote" : "votes"}</b></div>`).join("") : "<p>Results will appear after nominees have been approved.</p>";
+    list.innerHTML = appState.categories.map((category) => {
+      const categoryResults = results.filter((entry) => entry.category === category.id);
+      if (!categoryResults.length) return "";
+      const high = Math.max(1, ...categoryResults.map((entry) => entry.votes));
+      return '<section class="result-category"><h4>' + escapeHtml(category.title) + '</h4>' +
+        categoryResults.map((entry, index) => {
+          const width = Math.min(100, Math.max(0, Math.round(Math.round((entry.votes / high) * 100) / 10) * 10));
+          return '<div class="result-entry"><div class="result-entry-top"><span>' +
+            (index === 0 && entry.votes > 0 ? '<b class="winner-mark">✦</b>' : '<i class="result-rank">' + String(index + 1).padStart(2, "0") + '</i>') +
+            '<strong>' + escapeHtml(entry.name) + '</strong></span><b>' + entry.votes + '</b></div>' +
+            '<div class="result-track"><span class="result-bar result-bar-' + width + '"></span></div></div>';
+        }).join("") + '</section>';
+    }).join("") || '<p class="results-loading">There are no approved nominees in this election.</p>';
   } catch (error) {
-    $("#results-list").textContent = error.message;
+    list.textContent = error.message;
   }
 }
 
 function applyPhase() {
-  $("#status-label").textContent = (phaseLabels[appState.phase] || phaseLabels.nominations).toUpperCase();
-  const nominationsOpen = appState.phase === "nominations";
-  nominationForm.hidden = !nominationsOpen;
-  $("#nomination-closed-panel").hidden = nominationsOpen;
-  if (!nominationsOpen) {
-    const message = appState.phase === "voting"
-      ? ["Nominations are closed.", "Voting is underway. Meet the approved nominees and cast your ballot.", "#vote", "Go to voting"]
-      : appState.phase === "closed"
-        ? ["Nominations have closed.", "The nomination window for this awards cycle has ended.", "#categories", "Explore the awards"]
-        : ["Nominations are not open yet.", "The awards team will share the nomination dates soon.", "#categories", "Explore the awards"];
-    $("#nomination-closed-title").textContent = message[0];
-    $("#nomination-closed-copy").textContent = message[1];
-    $("#nomination-closed-link").href = message[2];
-    $("#nomination-closed-link").innerHTML = `${message[3]} <span aria-hidden="true">↗</span>`;
-  }
-  const action = appState.phase === "nominations"
-    ? ["#nominate", "Make a nomination", "#nominate", "Celebrate someone"]
-    : appState.phase === "voting"
-      ? ["#vote", "Cast your ballot", "#vote", "Vote for your campus"]
-      : ["#categories", "Explore the awards", "#categories", "Explore the awards"];
-  $("#header-cta").href = action[0];
-  $("#header-cta").innerHTML = `${action[1]} <span aria-hidden="true">↗</span>`;
-  $("#hero-cta").href = action[2];
-  $("#hero-cta").innerHTML = `${action[3]} <span aria-hidden="true">↗</span>`;
-  if (appState.phase === "voting") {
-    $("#nomination-aside-title").innerHTML = "The nominees<br><em>are here.</em>";
-    $("#nomination-aside-copy").textContent = "The nomination window has closed. Browse the approved names and make your campus voice count.";
-    $("#nomination-aside-note").hidden = true;
-    $("#vote-section-title").innerHTML = "Meet your nominees,<br><em>make your pick.</em>";
-    $("#vote-section-description").textContent = "Choose one nominee in each category you care about, review your ballot, then submit it with your one-time campus code.";
-  } else if (appState.phase === "closed") {
-    $("#nomination-aside-title").innerHTML = "Every story<br><em>deserves a cheer.</em>";
-    $("#nomination-aside-copy").textContent = "Nominations and voting have closed for this awards cycle. Explore the categories and celebrate this year's community.";
-    $("#nomination-aside-note").hidden = true;
-    $("#vote-section-title").innerHTML = "The campus<br><em>has spoken.</em>";
-    $("#vote-section-description").textContent = "Voting has closed. The final results are now available below.";
-  } else if (appState.phase === "nominations") {
-    $("#nomination-aside-title").innerHTML = "Know someone<br>who <em>shows up?</em>";
-    $("#nomination-aside-copy").textContent = "Nominate a student, lecturer, staff member, club or team whose contribution deserves a little extra love.";
-    $("#nomination-aside-note").hidden = false;
-    $("#vote-section-title").innerHTML = "When it’s time,<br><em>make it count.</em>";
-    $("#vote-section-description").textContent = "Voting will open after nominations have been reviewed. Come back to meet this year’s nominees and cast your ballot.";
-  }
-  $("#preview-banner").hidden = appState.storageMode !== "preview";
-  renderVoting();
+  const copy = phaseCopy[appState.phase] || phaseCopy.draft;
+  $("#phase-label").textContent = copy.label;
+  $(".phase-dot").className = "phase-dot phase-" + appState.phase;
+  $("#header-action").href = appState.phase === "nominations" ? "#nominate" : appState.phase === "voting" ? "#vote" : "#awards";
+  $("#header-action").innerHTML = copy.action + ' <span aria-hidden="true">↗</span>';
+  $("#hero-primary").href = appState.phase === "nominations" ? "#nominate" : appState.phase === "voting" ? "#vote" : appState.phase === "closed" ? "#vote" : "#awards";
+  $("#hero-primary").innerHTML = (appState.phase === "nominations" ? "Put a name forward" : appState.phase === "voting" ? "Cast your ballot" : appState.phase === "closed" ? "See the results" : "Discover the awards") + ' <span aria-hidden="true">↗</span>';
+  $("#vote-intro").textContent = appState.phase === "nominations"
+    ? "Nominations are open. Voting follows after the awards team has reviewed the submissions and confirmed the shortlist."
+    : appState.phase === "closed"
+      ? "The voting window has closed. The final results are now available to view."
+      : "When the voting window opens, eligible campus voters can use their one-time code to recognise the nominees who have made a difference.";
+  renderNomination();
+  renderNominees();
+  renderBallot();
 }
 
 async function refreshState() {
@@ -172,139 +171,101 @@ async function refreshState() {
   applyPhase();
 }
 
-nominationForm.addEventListener("submit", async (event) => {
+$("#nomination-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('[type="submit"]');
   const message = $("#nomination-message");
+  const values = new FormData(form);
   message.textContent = "";
-  const data = new FormData(nominationForm);
-  const submit = nominationForm.querySelector('[type="submit"]');
-  submit.disabled = true;
+  button.disabled = true;
+  button.querySelector("span").textContent = "Sending nomination…";
   try {
     const result = await requestJson("/api/nominations", {
       method: "POST",
       body: JSON.stringify({
-        category: data.get("category"),
-        name: data.get("name"),
-        affiliation: data.get("affiliation"),
-        reason: data.get("reason"),
-        consent: data.get("consent") === "on"
+        category: values.get("category"),
+        name: values.get("name"),
+        affiliation: values.get("affiliation"),
+        reason: values.get("reason"),
+        consent: values.get("consent") === "on"
       })
     });
     message.textContent = result.message;
-    nominationForm.reset();
+    message.className = "form-feedback success";
+    form.reset();
+    $("#reason-count").textContent = "0";
   } catch (error) {
     message.textContent = error.message;
+    message.className = "form-feedback error";
   } finally {
-    submit.disabled = false;
+    button.disabled = false;
+    button.querySelector("span").textContent = "Submit nomination";
   }
 });
 
-ballotForm.addEventListener("submit", async (event) => {
+$("#nominee-reason").addEventListener("input", (event) => {
+  $("#reason-count").textContent = String(event.currentTarget.value.length);
+});
+
+$("#ballot-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const form = event.currentTarget;
   const message = $("#ballot-message");
-  message.textContent = "";
-  const choices = [...ballotForm.querySelectorAll('input[type="radio"]:checked')].map((input) => ({
+  const submit = form.querySelector('[type="submit"]');
+  const choices = [...form.querySelectorAll('input[type="radio"]:checked')].map((input) => ({
     category: input.name.slice("category-".length),
     nomineeId: input.value
   }));
   if (!choices.length) {
-    message.textContent = "Choose at least one nominee before submitting.";
+    message.textContent = "Choose at least one nominee before submitting your ballot.";
+    message.className = "form-feedback error";
     return;
   }
-  const choiceLabels = choices.map(({ nomineeId }) => appState.nominees.find((nominee) => nominee.id === nomineeId)?.name).filter(Boolean);
-  if (!window.confirm(`Submit your final ballot for ${choiceLabels.join(", ")}? You won't be able to change it later.`)) return;
-
-  const data = new FormData(ballotForm);
-  const submit = ballotForm.querySelector('[type="submit"]');
+  const choiceNames = choices.map((choice) => appState.nominees.find((nominee) => nominee.id === choice.nomineeId)?.name).filter(Boolean);
+  if (!window.confirm("Submit your ballot for " + choiceNames.join(", ") + "? A used ballot code cannot be reused.")) return;
+  const values = new FormData(form);
   submit.disabled = true;
-  let submitted = false;
+  submit.querySelector("span").textContent = "Recording your ballot…";
+  message.textContent = "";
   try {
     const result = await requestJson("/api/votes", {
       method: "POST",
-      body: JSON.stringify({ token: data.get("token"), choices })
+      body: JSON.stringify({ token: values.get("token"), choices })
     });
     message.textContent = result.message;
-    ballotForm.reset();
-    ballotForm.querySelectorAll("input").forEach((input) => { input.disabled = true; });
-    submitted = true;
+    message.className = "form-feedback success";
+    form.reset();
+    form.querySelectorAll("input").forEach((input) => { input.disabled = true; });
+    submit.querySelector("span").textContent = "Ballot recorded";
   } catch (error) {
     message.textContent = error.message;
-  } finally {
-    submit.disabled = submitted;
+    message.className = "form-feedback error";
+    submit.disabled = false;
+    submit.querySelector("span").textContent = "Review and submit ballot";
   }
 });
 
-$("#admin-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const message = $("#admin-message");
-  const queue = $("#admin-queue");
-  message.textContent = "";
-  queue.innerHTML = "";
-  const token = $("#admin-token").value;
-  try {
-    const { nominations } = await requestJson("/api/admin/nominations", { headers: { authorization: "Bearer " + token } });
-    if (!nominations.length) {
-      message.textContent = "No nominations are waiting for review.";
-      return;
-    }
-    queue.innerHTML = nominations.map((nominee) => `<article class="review-card">
-      <span class="section-kicker">${escapeHtml(appState.categories.find((category) => category.id === nominee.category)?.title || nominee.category)}</span>
-      <h3>${escapeHtml(nominee.name)}</h3><p>${escapeHtml(nominee.affiliation)}</p><p>${escapeHtml(nominee.reason)}</p>
-      <button class="button button-dark approve-button" data-nomination-id="${escapeHtml(nominee.id)}" type="button">Approve nominee</button>
-    </article>`).join("");
-  } catch (error) {
-    message.textContent = error.message;
+$("#menu-toggle").addEventListener("click", (event) => {
+  const button = event.currentTarget;
+  const expanded = button.getAttribute("aria-expanded") === "true";
+  button.setAttribute("aria-expanded", String(!expanded));
+  button.setAttribute("aria-label", expanded ? "Open navigation" : "Close navigation");
+  $("#primary-nav").classList.toggle("nav-open", !expanded);
+});
+$("#primary-nav").addEventListener("click", (event) => {
+  if (event.target.closest("a")) {
+    $("#primary-nav").classList.remove("nav-open");
+    $("#menu-toggle").setAttribute("aria-expanded", "false");
+    $("#menu-toggle").setAttribute("aria-label", "Open navigation");
   }
 });
-
-$("#token-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const message = $("#token-message");
-  const output = $("#issued-tokens");
-  const token = $("#admin-token").value;
-  const count = Number(new FormData(event.currentTarget).get("count"));
-  message.textContent = "";
-  output.value = "";
-  output.hidden = true;
-  try {
-    const result = await requestJson("/api/admin/voter-tokens", {
-      method: "POST",
-      headers: { authorization: "Bearer " + token },
-      body: JSON.stringify({ count })
-    });
-    output.value = result.tokens.join("\n");
-    output.hidden = false;
-    message.textContent = "Codes generated. Copy and distribute securely to verified eligible voters.";
-  } catch (error) {
-    message.textContent = error.message;
-  }
-});
-
-$("#admin-queue").addEventListener("click", async (event) => {
-  const button = event.target.closest(".approve-button");
-  if (!button) return;
-  button.disabled = true;
-  try {
-    await requestJson(`/api/admin/nominations/${encodeURIComponent(button.dataset.nominationId)}/approve`, {
-      method: "POST",
-      headers: { authorization: "Bearer " + $("#admin-token").value }
-    });
-    button.closest(".review-card").remove();
-    $("#admin-message").textContent = "Nominee approved and ready to appear when voting opens.";
-    await refreshState();
-  } catch (error) {
-    $("#admin-message").textContent = error.message;
-    button.disabled = false;
-  }
-});
-
-$(".menu-toggle").addEventListener("click", (event) => {
-  const expanded = event.currentTarget.getAttribute("aria-expanded") === "true";
-  event.currentTarget.setAttribute("aria-expanded", String(!expanded));
-  $(".main-nav").classList.toggle("nav-open", !expanded);
-});
+$("#current-year").textContent = String(new Date().getFullYear());
 
 refreshState().catch((error) => {
-  $("#category-grid").innerHTML = `<p class="notice notice-error">${escapeHtml(error.message)}</p>`;
-  $("#nomination-message").textContent = "Could not load awards right now. Please refresh the page.";
+  $("#category-grid").innerHTML = '<p class="category-loading">The awards experience could not load. Please refresh the page.</p>';
+  $("#phase-label").textContent = "Unable to reach the awards service";
+  $("#nomination-closed-title").textContent = "We could not load the awards right now.";
+  $("#nomination-closed-copy").textContent = error.message;
+  $("#nomination-closed-panel").hidden = false;
 });

@@ -1,15 +1,16 @@
 {
   "name": "mmarau-awards",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "A campus awards nomination and voting app for Maasai Mara University",
+  "description": "The official campus awards and recognition experience for Maasai Mara University",
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "seed:db": "node scripts/seed-mongo.js"
   },
   "dependencies": {
     "mongodb": "^7.10.0"

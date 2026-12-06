@@ -1,59 +1,110 @@
 # MMU Awards
 
-A mobile-first nominations and voting experience for Maasai Mara University. The app serves its own static frontend and Node.js API, stores nominations and ballots in MongoDB, and can run as one Render web service.
+A ceremony-led, mobile-first awards and recognition platform for Maasai Mara University. One Node.js Render Web Service serves the public experience, staff workspace, and JSON API. MongoDB Atlas stores election data.
 
-## Run locally
+## Stack
 
-Requires Node.js 20 or newer.
+- Node.js 20+
+- Native Node HTTP server (no Express runtime)
+- HTML, CSS, and browser JavaScript
+- MongoDB Atlas via the official MongoDB Node driver
+- Render Web Service
+- Node built-in test runner
+
+## Local setup
 
 ```sh
 npm install
+npm test
 npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Without `MONGODB_URI`, the app runs in preview mode: submissions are temporary and disappear when the server restarts. Add an Atlas connection string to use persistent storage:
+Open http://localhost:3000. Without `MONGODB_URI`, the app runs in temporary preview mode. Preview data is held in memory and is not suitable for a live election.
 
-```sh
-MONGODB_URI=mongodb+srv://... npm start
-```
+For local MongoDB use, set the environment variables in your shell. The app does not load a `.env` file automatically.
 
-## Configure an election
+## Render configuration
 
-Set these as environment variables in Render (and locally when needed):
+Create one Render **Web Service** connected to this repository:
+
+- Build command: `npm install`
+- Start command: `npm start`
+- Health check path: `/api/health`
+
+Set these in Render → Environment → Environment Variables:
 
 | Variable | Purpose |
 | --- | --- |
-| `MONGODB_URI` | MongoDB Atlas connection string. Leave unset only for temporary local preview. |
-| `MONGODB_DATABASE` | Database name; defaults to `mmu_awards`. |
-| `AWARDS_ELECTION_ID` | Unique identifier for this election; defaults to `mmu-awards-2026`. Use a new value for each election. |
-| `AWARDS_PHASE` | `draft`, `nominations`, `voting`, or `closed`. MongoDB-backed deployments default to `draft`; preview mode defaults to `nominations`. Set deliberately when opening/closing each stage. |
-| `VOTER_HASH_SECRET` | At least 32 characters of random secret used to hash voter-code eligibility records. Required for MongoDB-backed voting. |
-| `AWARDS_ADMIN_TOKEN` | Long, secret bearer token for nomination review and voter-code issuance. |
+| `MONGODB_URI` | Complete MongoDB Atlas URI; value must start with `mongodb+srv://` or `mongodb://` |
+| `MONGODB_DATABASE` | Defaults to `mmu_awards` |
+| `AWARDS_ELECTION_ID` | Defaults to `mmu-awards-2026`; use a new ID for a different election cycle |
+| `AWARDS_PHASE` | Initial phase for a newly created election: `draft`, `nominations`, `voting`, or `closed` |
+| `VOTER_HASH_SECRET` | Random secret of at least 32 characters; required for Mongo-backed voting |
+| `AWARDS_ADMIN_TOKEN` | Separate long random bearer token for staff workspace access |
 
-Render setup:
+Never commit credentials, `.env` files, ballot codes, or secret values. Do not upload the production `.env` as a substitute for Render environment variables.
 
-1. Create a MongoDB Atlas cluster and database user with only the permissions the app needs. Restrict network access appropriately and keep the connection string in Render's environment settings, not in source control.
-2. Create a Render **Web Service** from this repository. Use `npm install` as the build command and `npm start` as the start command. Render supplies `PORT`.
-3. Add the environment variables above in Render. Keep `AWARDS_PHASE=draft` until the university confirms dates and the awards process.
-4. Open nominations with `AWARDS_PHASE=nominations`. Staff review nominations in the **Awards team · nomination review** panel. Before voting, staff should verify the eligible roster, generate one-time codes in that panel, and securely distribute one code per eligible voter. Then set `AWARDS_PHASE=voting`; set it to `closed` before publishing results.
+The election's current phase is persisted in the MongoDB `elections` collection. `AWARDS_PHASE` is used only when the election record is first created. Staff may then change the phase through the authenticated staff workspace at `/admin`. Changes are written to the election record and audited in `adminEvents`.
 
-## Voting and privacy notes
+## MongoDB collections
 
-Staff issue random, single-use ballot codes after checking an authorized university eligibility roster. MongoDB stores only a keyed code hash in `voterTokens`; ballot choices are stored separately in `ballots`, with no shared voter identifier. A transaction atomically redeems a code and records a ballot, and a unique index prevents code reuse. This is **not** an SSO integration or a guarantee of anonymity: codes can be shared, and timing, logs, database access, or a compromised secret could permit correlation. Preview mode is in-memory and is not suitable for an election.
+The server creates the required indexes and seeds the configured election/categories on startup. The same operation is available as a manual command:
 
-Before a live campus election, the university should confirm an authorized student/staff eligibility source (preferably university sign-on or a controlled roster), who verifies and distributes each code, privacy notice and lawful basis, retention and deletion schedule, administrator access, backup/recovery, result review and certification, and the election dates/tie rules. Avoid logging ballot payloads or publishing issued codes. Consider a data-protection impact assessment and review by the university's data-protection lead. Results are withheld until the phase is explicitly set to `closed`.
+```sh
+npm run seed:db
+```
 
-The interface uses semantic HTML, keyboard-visible focus, responsive layouts, and reduced-motion support. It is designed with WCAG 2.2 AA in mind; test with real assistive technology and users before launch.
+The seed command requires `MONGODB_URI`. It creates/updates the eight category documents, creates indexes, and inserts the election record only when it does not already exist. It does not delete nominations, ballot codes, or ballots. If an election already exists, its current phase is preserved.
 
-## Research references
+| Collection | Purpose |
+| --- | --- |
+| `elections` | Election metadata and current phase |
+| `categories` | Election-scoped award categories loaded from `data/award-categories.json` |
+| `nominations` | Submitted nominations and review status |
+| `voterTokens` | Keyed ballot-code hashes and redemption status |
+| `ballots` | Submitted category/nominee selections, stored separately from voter-code records |
+| `adminEvents` | Administrative phase/review/code-issuance events |
 
-The implementation follows a deliberately modest single-service design. It applies database-enforced uniqueness and transaction handling for ballot submission, separates the duplicate-prevention record from ballot choices, withholds results until close, and clearly avoids promising election-grade anonymity or verified eligibility.
+The JSON source files in `data/` are version-controlled configuration, not exports of live participant data.
 
-- [Render: Connect to MongoDB Atlas](https://render.com/docs/connect-to-mongodb-atlas)
-- [MongoDB Atlas security](https://www.mongodb.com/docs/atlas/setup-cluster-security/) and [MongoDB transactions](https://www.mongodb.com/docs/manual/core/transactions/)
-- [NIST voting system security objectives](https://www.nist.gov/itl/voting/security-objectives)
-- [W3C WCAG 2.2 quick reference](https://www.w3.org/WAI/WCAG22/quickref/)
-- [Kenya Data Protection Act](https://kenyalaw.org/akn/ke/act/2019/24/eng) and the [ODPC guidance for electoral purposes](https://www.odpc.go.ke/wp-content/uploads/2024/02/ODPC-Guidance-Notes-for-Electoral-Purposes.pdf). The ODPC guidance is a reference for privacy considerations, not a determination that it legally applies to campus awards.
+## Public routes
+
+- `GET /` — public awards site
+- `GET /admin` — protected staff workspace shell
+- `GET /api/health` — database health check; returns 200 only when MongoDB is connected
+- `GET /api/state` — current phase, categories, approved nominees when voting/closed, storage mode, voting readiness
+- `POST /api/nominations` — create a pending nomination
+- `POST /api/votes` — atomically redeem a one-time code and store the ballot
+- `GET /api/results` — published only after the election is closed
+
+Staff endpoints require `Authorization: Bearer <AWARDS_ADMIN_TOKEN>`:
+
+- `GET /api/admin/overview`
+- `GET /api/admin/nominations?status=pending|approved|rejected`
+- `POST /api/admin/nominations/:id/approve`
+- `POST /api/admin/nominations/:id/reject`
+- `POST /api/admin/voter-tokens` with `{"count": 10}`
+- `POST /api/admin/phase` with `{"phase":"nominations"}`
+
+## Election operation
+
+1. Confirm the authorised eligibility source, election dates, category rules, privacy notice, and approval process with the university.
+2. Keep the election in `draft\ while configuration and rehearsals are underway.
+3. Move to `nominations` when nominations are officially authorised.
+4. Review and approve nominations using the staff workspace.
+5. Verify the eligible campus roster outside this application, then issue one-time codes through the staff workspace and distribute them securely.
+6. Move to `voting` when nominees and voting arrangements are confirmed.
+7. Move to `closed` when voting ends. Results become publicly available only then.
+
+## Privacy and security limitations
+
+The app does not provide university SSO or automatically verify voter eligibility. Staff must check an authorised roster before issuing codes. Codes are random and single-use; only a keyed hash is stored. Ballot choices are stored separately from token-redemption records, but this design is not a guarantee of anonymity. Timing, access to infrastructure/logs, code distribution, or a compromised secret may still enable correlation.
+
+Never log ballot payloads, plaintext codes, admin tokens, or secret values. The university should determine lawful basis, privacy notice, retention/deletion, authorised access, backup/recovery, result review/certification, dates, tie rules, and escalation contacts before a live event. Seek review from the university's data-protection lead and assess whether a DPIA is required.
+
+## Design identity
+
+The frontend uses Maasai Mara University-inspired golden/beige, brick red, green, and Mara River blue. The logo asset in `public/mmarau-logo.png` is the supplied university mark; do not distort or recolour it. The palette HEX values are implementation approximations, not a university-approved digital brand specification.
 
 ## Tests
 
