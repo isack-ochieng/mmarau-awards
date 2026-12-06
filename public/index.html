@@ -181,23 +181,49 @@
     <section class="voting-section" id="vote">
       <div class="voting-header">
         <div><span class="eyebrow light-eyebrow">03 / YOUR CAMPUS, YOUR VOICE</span><h2>Make it <em>count.</em></h2></div>
-        <p id="vote-intro">When the voting window opens, eligible campus voters can use their one-time code to recognise the nominees who have made a difference.</p>
+        <p id="vote-intro">When voting opens, choose a nominee and purchase votes through M-PESA. Each vote costs KSh 10.</p>
       </div>
       <div class="vote-panel" id="vote-panel">
         <div class="vote-seal" aria-hidden="true">✦</div>
         <div><span class="vote-kicker" id="vote-kicker">THE NEXT CHAPTER</span><h3 id="vote-title">The shortlist is on its way.</h3><p id="vote-description">Approved nominees will appear here when voting opens.</p></div>
         <a class="button button-outline-light" href="#awards">Explore categories <span aria-hidden="true">↗</span></a>
       </div>
-      <form id="ballot-form" class="ballot-panel" hidden>
-        <div class="ballot-intro"><div><span class="eyebrow dark-eyebrow">YOUR OFFICIAL BALLOT</span><h3>Choose the people<br>you want to <em>celebrate.</em></h3></div><p>You may select one nominee in each category. You do not have to vote in every category. Review your choices before you submit.</p></div>
-        <div id="ballot-categories" class="ballot-categories"></div>
-        <div class="ballot-submit-area">
-          <div class="ballot-code-field"><label for="voter-token">Your one-time campus code <b>*</b></label><input id="voter-token" name="token" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Enter your ballot code" required><small>Keep this code private. It can only be used once.</small></div>
-          <button class="button button-brick" type="submit"><span>Review and submit ballot</span><span aria-hidden="true">↗</span></button>
+      <section id="ballot-form" class="ballot-panel" hidden>
+        <div class="ballot-intro">
+          <div><span class="eyebrow dark-eyebrow">THE PUBLIC BALLOT</span><h3>Back the people<br>you want to <em>celebrate.</em></h3></div>
+          <p>Every vote costs <strong>KSh 10</strong>. Choose a nominee, enter how many votes you wish to buy and pay securely with M-PESA. You can buy up to 100 votes in one payment.</p>
         </div>
-        <p class="form-feedback" id="ballot-message" role="status" aria-live="polite"></p>
-        <p class="privacy-note">A ballot code is checked separately from ballot choices. This design does not guarantee anonymity; see the privacy note below.</p>
-      </form>
+        <div id="ballot-categories" class="ballot-categories"></div>
+
+        <form id="paid-vote-form" class="paid-vote-form" hidden>
+          <div class="paid-vote-heading">
+            <div><span class="eyebrow dark-eyebrow">YOUR PURCHASE</span><h3>Support <em id="purchase-nominee-name">your nominee.</em></h3></div>
+            <button id="change-purchase-nominee" type="button" class="text-button">Choose someone else</button>
+          </div>
+          <input id="purchase-nominee-id" type="hidden" name="nomineeId">
+          <p id="purchase-category" class="purchase-category"></p>
+          <div class="purchase-fields">
+            <label for="vote-quantity">Number of votes
+              <input id="vote-quantity" name="quantity" type="number" min="1" max="100" step="1" value="1" inputmode="numeric" required>
+              <small>Between 1 and 100 votes per payment.</small>
+            </label>
+            <label for="mpesa-phone">M-PESA phone number
+              <input id="mpesa-phone" name="phoneNumber" type="tel" autocomplete="tel" inputmode="tel" placeholder="0712 345 678" maxlength="16" required>
+              <small>Use the number that should receive the M-PESA payment prompt.</small>
+            </label>
+          </div>
+          <div class="purchase-total"><span>Total to pay</span><strong id="vote-total">KSh 10</strong><small>KSh 10 per vote</small></div>
+          <button id="mpesa-pay-button" class="button button-brick purchase-submit" type="submit"><span>Pay with M-PESA</span><span aria-hidden="true">↗</span></button>
+          <p id="payment-message" class="form-feedback" role="status" aria-live="polite"></p>
+        </form>
+
+        <section id="payment-status-panel" class="payment-status-panel" hidden aria-live="polite">
+          <div class="payment-status-icon" aria-hidden="true">✦</div>
+          <div><span class="eyebrow dark-eyebrow">M-PESA PAYMENT</span><h3 id="payment-status-title">Waiting for payment.</h3><p id="payment-status-copy">Complete the prompt on your phone. Do not initiate another payment while this one is pending.</p></div>
+          <button id="check-payment-status" type="button" class="button button-dark">Check payment status</button>
+        </section>
+        <p class="privacy-note">Paid votes are not anonymous: M-PESA records contain the payer's phone number and receipt, while vote records identify the selected nominee and quantity. Only confirmed payments are counted. Keep your M-PESA confirmation message for reference.</p>
+      </section>
       <div class="results-panel" id="results-panel" hidden>
         <div class="results-heading"><span class="eyebrow dark-eyebrow">04 / THE RESULTS</span><h3>The campus has <em>spoken.</em></h3><p>Celebrating the nominees and the voices that took part.</p></div>
         <div id="results-list" class="results-list"></div>
