@@ -298,3 +298,203 @@ test("profile photo publication requires separate consent and validates image ty
     })).status, 400);
   });
 });
+
+
+test("M-PESA checkout calculates quantity server-side and reuses an idempotency key", async () => {
+  const nomineeId = "507f1f77bcf86cd799439011";
+  const paymentRecords = [];
+  const elections = { phase: "voting" };
+  let darajaCalls = 0;
+  let capturedStkBody = null;
+  const database = {
+    collection(name) {
+      if (name === "elections") return { findOne: async () => elections };
+      if (name === "nominations") return {
+        findOne: async () => ({ _id: { toString: () => nomineeId }, name: "Nia Fashion", category: "fashionista" })
+      };
+      if (name === "payments") return {
+        findOne: async (query) => paymentRecords.find((item) =>
+          item.electionId === query.electionId && item.idempotencyKey === query.idempotencyKey
+        ) || null,
+        insertOne: async (record) => { paymentRecords.push({ ...record, _id: "payment-" + paymentRecords.length }); return { insertedId: "payment-" + paymentRecords.length }; },
+        updateOne: async (query, update) => {
+          const record = paymentRecords.find((item) => item.paymentId === query.paymentId && item.status === query.status);
+          if (!record) return { matchedCount: 0, modifiedCount: 0 };
+          Object.assign(record, update.$set);
+          return { matchedCount: 1, modifiedCount: 1 };
+        }
+      };
+      if (name === "adminEvents") return { insertOne: async () => ({ insertedId: "event" }) };
+      throw new Error("Unexpected collection " + name);
+    }
+  };
+  const settings = {
+    ...defaultSettings(),
+    phase: "voting",
+    mpesaEnvironment: "sandbox",
+    mpesaConsumerKey: "test-consumer-key",
+    mpesaConsumerSecret: "test-consumer-secret",
+    mpesaShortcode: "174379",
+    mpesaPasskey: "test-passkey",
+    mpesaTransactionType: "CustomerPayBillOnline",
+    mpesaCallbackSecret: "callback-secret-for-tests-at-least-32-characters",
+    publicBaseUrl: "https://mmarau-awards.onrender.com"
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    darajaCalls += 1;
+    if (String(url).includes("/oauth/v1/generate")) {
+      return { ok: true, json: async () => ({ access_token: "sandbox-token", expires_in: "3600" }) };
+    }
+    capturedStkBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      json: async () => ({
+        ResponseCode: "0",
+        CheckoutRequestID: "ws_CO_test_idempotent",
+        MerchantRequestID: "mr_test_idempotent",
+        CustomerMessage: "Success. Request accepted for processing"
+      })
+    };
+  };
+
+  const server = createApp({ settings, database });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const base = "http://127.0.0.1:" + address.port;
+  const purchase = {
+    nomineeId,
+    quantity: 10,
+    phoneNumber: "0712345678",
+    idempotencyKey: "d5d2b1d3-3a91-4a19-9e1d-8b0d4a8e7c20"
+  };
+
+  try {
+    const first = await call(base, "/api/payments/mpesa/stkpush", { method: "POST", body: purchase });
+    assert.equal(first.status, 202);
+    assert.equal(first.body.status, "pending");
+    assert.equal(first.body.amountKes, 100);
+    assert.equal(paymentRecords.length, 1);
+    assert.equal(paymentRecords[0].phoneNumber, "254712345678");
+    assert.equal(capturedStkBody.Amount, 100);
+    assert.equal(capturedStkBody.PartyA, "254712345678");
+
+    const repeated = await call(base, "/api/payments/mpesa/stkpush", { method: "POST", body: purchase });
+    assert.equal(repeated.status, 202);
+    assert.equal(repeated.body.paymentId, first.body.paymentId);
+    assert.equal(repeated.body.status, "pending");
+    assert.equal(paymentRecords.length, 1);
+    assert.equal(darajaCalls, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("only an exact successful Daraja callback credits paid votes, and duplicate callbacks are idempotent", async () => {
+  const secret = "callback-secret-for-tests-at-least-32-characters";
+  const correctPayment = {
+    _id: "payment-success",
+    paymentId: "9f1e86ae-a1f0-4c8c-a232-c7214d37e57e",
+    electionId: "test-election",
+    checkoutRequestId: "ws_CO_success",
+    nomineeId: "507f1f77bcf86cd799439011",
+    nomineeName: "Nia Fashion",
+    category: "fashionista",
+    phoneNumber: "254712345678",
+    quantity: 10,
+    amountKes: 100,
+    status: "pending"
+  };
+  const mismatchPayment = {
+    ...correctPayment,
+    _id: "payment-mismatch",
+    paymentId: "af4fbc2e-9a7f-44c4-9ab4-4dc45324eace",
+    checkoutRequestId: "ws_CO_mismatch",
+    status: "pending"
+  };
+  const paymentRecords = [correctPayment, mismatchPayment];
+  const votePurchases = [];
+  const adminEvents = [];
+  const database = {
+    collection(name) {
+      if (name === "payments") return {
+        findOne: async (query) => paymentRecords.find((item) =>
+          item.electionId === query.electionId && item.checkoutRequestId === query.checkoutRequestId
+        ) || null,
+        updateOne: async (query, update) => {
+          const record = paymentRecords.find((item) => item._id === query._id && ["initiating", "pending"].includes(item.status));
+          if (!record) return { matchedCount: 0, modifiedCount: 0 };
+          Object.assign(record, update.$set);
+          return { matchedCount: 1, modifiedCount: 1 };
+        }
+      };
+      if (name === "votePurchases") return {
+        insertOne: async (document) => { votePurchases.push(document); return { insertedId: "purchase-" + votePurchases.length }; }
+      };
+      if (name === "adminEvents") return {
+        insertOne: async (document) => { adminEvents.push(document); return { insertedId: "event-" + adminEvents.length }; }
+      };
+      throw new Error("Unexpected collection " + name);
+    }
+  };
+  const mongoClient = {
+    startSession() {
+      return {
+        withTransaction: async (work) => work(),
+        endSession: async () => {}
+      };
+    }
+  };
+  const settings = { ...defaultSettings(), mpesaCallbackSecret: secret };
+  await withServer(settings, async (base) => {
+    const successCallback = {
+      Body: {
+        stkCallback: {
+          CheckoutRequestID: "ws_CO_success",
+          ResultCode: 0,
+          ResultDesc: "The service request is processed successfully",
+          CallbackMetadata: {
+            Item: [
+              { Name: "Amount", Value: 100 },
+              { Name: "MpesaReceiptNumber", Value: "QKL123ABC4" },
+              { Name: "PhoneNumber", Value: 254712345678 }
+            ]
+          }
+        }
+      }
+    };
+    const first = await call(base, "/api/payments/mpesa/callback/" + secret, { method: "POST", body: successCallback });
+    assert.equal(first.status, 200);
+    assert.equal(correctPayment.status, "paid");
+    assert.equal(votePurchases.length, 1);
+    assert.equal(votePurchases[0].quantity, 10);
+    assert.equal(votePurchases[0].amountKes, 100);
+
+    const duplicate = await call(base, "/api/payments/mpesa/callback/" + secret, { method: "POST", body: successCallback });
+    assert.equal(duplicate.status, 200);
+    assert.equal(votePurchases.length, 1);
+
+    const mismatchCallback = {
+      Body: {
+        stkCallback: {
+          CheckoutRequestID: "ws_CO_mismatch",
+          ResultCode: 0,
+          ResultDesc: "The service request is processed successfully",
+          CallbackMetadata: {
+            Item: [
+              { Name: "Amount", Value: 10 },
+              { Name: "MpesaReceiptNumber", Value: "QKL123ABC5" },
+              { Name: "PhoneNumber", Value: 254712345678 }
+            ]
+          }
+        }
+      }
+    };
+    const mismatch = await call(base, "/api/payments/mpesa/callback/" + secret, { method: "POST", body: mismatchCallback });
+    assert.equal(mismatch.status, 200);
+    assert.equal(mismatchPayment.status, "review");
+    assert.equal(votePurchases.length, 1);
+    assert.ok(adminEvents.some((event) => event.type === "mpesa_payment_review"));
+  });
+});
