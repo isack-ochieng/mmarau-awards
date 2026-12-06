@@ -151,6 +151,14 @@
           <div><label for="nominee-affiliation">Campus role or group <b>*</b></label><input id="nominee-affiliation" name="affiliation" maxlength="80" placeholder="e.g. Student leader, School of Arts" required></div>
         </div>
 
+        <div class="nominee-photo-field">
+          <label for="nominee-photo">Nominee photo <span>(optional)</span></label>
+          <input id="nominee-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp">
+          <small>Use a clear JPEG, PNG or WebP image. The image is optimised before upload (maximum 900 KB).</small>
+          <div id="nominee-photo-preview" class="nominee-photo-preview" hidden><img id="nominee-photo-preview-image" alt="Selected nominee photo preview"><span>Photo preview</span></div>
+        </div>
+        <label class="consent-check photo-consent"><input type="checkbox" name="photoConsent"><span>I have the nominee's permission to publish this photo on their public MMU Awards profile and shareable nomination link.</span></label>
+
         <label for="nominee-reason">Why should they be recognised? <b>*</b></label>
         <textarea id="nominee-reason" name="reason" maxlength="500" rows="4" placeholder="Tell us what they have done and the difference it makes. (500 characters maximum)" required></textarea>
         <div class="character-count"><span id="reason-count">0</span> / 500</div>
