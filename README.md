@@ -103,7 +103,7 @@ Staff endpoints require `Authorization: Bearer <AWARDS_ADMIN_TOKEN>`:
 
 Voting is priced at **KSh 10 per vote**. A voter chooses one approved nominee in a category, chooses a quantity from 1 to 100 for a single payment, and enters the Kenyan M-PESA number that should receive the STK Push. Multiple purchases are allowed; each purchase is tied to one nominee.
 
-The server calculates the amount as `quantity × 10`; it does not trust an amount supplied by the browser. It creates a pending payment record, obtains a Daraja OAuth token, and sends an STK Push request. The public UI polls the payment reference for its final state.
+The server calculates the amount as `quantity × 10`; it does not trust an amount supplied by the browser. It creates a pending payment record, obtains a Daraja OAuth token, and sends an STK Push request. The browser generates a purchase idempotency key; repeated submissions with that key return the existing payment instead of sending another STK prompt. The public UI polls the payment reference for its final state.
 
 The callback URL is generated from `PUBLIC_BASE_URL` and `MPESA_CALLBACK_SECRET`:
 
@@ -113,7 +113,7 @@ https://mmarau-awards.onrender.com/api/payments/mpesa/callback/<MPESA_CALLBACK_S
 
 No callback URL registration step is required by this application: the URL is included in each STK Push request. It must be publicly reachable over HTTPS.
 
-**A successful STK Push initiation is not a successful payment.** The application credits votes only after a Daraja callback indicates success and the callback's checkout request ID, amount, payer phone number and M-PESA receipt match the pending payment. Payment status update, vote-purchase insertion and audit event are committed in one MongoDB transaction. Duplicate callbacks do not credit the same purchase twice. Failed or mismatched callbacks never add votes; mismatches enter `review`.
+**A successful STK Push initiation is not a successful payment.** The application credits votes only after a Daraja callback indicates success and the callback's checkout request ID, amount, payer phone number and M-PESA receipt match the pending payment. Payment status update, vote-purchase insertion and audit event are committed in one MongoDB transaction. Duplicate callbacks do not credit the same purchase twice. Failed or mismatched callbacks never add votes; mismatches enter `review`. If the STK Push network outcome is uncertain, the purchase is also put into `review` and the UI tells the voter not to retry, to avoid an accidental duplicate charge.
 
 The existing `/api/votes` and `/api/admin/voter-tokens` routes now return HTTP 410. Old token and ballot documents remain in MongoDB for historical preservation but are no longer accepted or counted in current results.
 
@@ -125,7 +125,7 @@ Set the variables above in Render's Environment settings. Use `MPESA_ENVIRONMENT
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 ```
 
-Use the same shortcode/account type for which the passkey was issued. The current integration supports PayBill STK Push (`CustomerPayBillOnline`) and Buy Goods STK Push (`CustomerBuyGoodsOnline`). It uses Daraja's OAuth client-credentials flow, M-PESA Express STK Push endpoint and callback result.
+Use the same shortcode/account type for which the passkey was issued. The current integration supports PayBill STK Push (`CustomerPayBillOnline`) and Buy Goods STK Push (`CustomerBuyGoodsOnline`). The STK password timestamp is formatted in the `Africa/Nairobi` timezone. It uses Daraja's OAuth client-credentials flow, M-PESA Express STK Push endpoint and callback result. Safaricom recommends creating a sandbox app and simulating requests before moving to production. See the [Daraja Developer Portal](https://developer.safaricom.co.ke/).
 
 Paid voting is not anonymous: the payment record contains the payer's M-PESA number and receipt, while the vote-purchase record contains the nominee and quantity. The staff dashboard masks payer phone numbers in its list view. Keep the M-PESA confirmation message and receipt for reconciliation. The university must approve the KSh 10 pay-to-vote model, eligibility rules, privacy notice, refunds, limits, dates and result-certification process before opening public voting.
 
@@ -135,15 +135,15 @@ Paid voting is not anonymous: the payment record contains the payer's M-PESA num
 2. Keep the election in `draft` while configuration and rehearsals are underway.
 3. Move to `nominations` when nominations are officially authorised.
 4. Review and approve nominations using the staff workspace.
-5. Verify the eligible campus roster outside this application, then issue one-time codes through the staff workspace and distribute them securely.
-6. Move to `voting` when nominees and voting arrangements are confirmed.
+5. Configure the approved M-PESA PayBill or Buy Goods STK Push credentials, callback secret, price and reconciliation/refund process.
+6. Move to `voting` when nominees, payment configuration and university authorisation are confirmed. Purchasers may buy multiple votes for an approved nominee at KSh 10 each.
 7. Move to `closed` when voting ends. Results become publicly available only then.
 
 ## Privacy and security limitations
 
 The app does not provide university SSO or automatically verify voter eligibility. The paid-voting model does not establish one-vote-per-person: a purchaser may buy multiple votes, and each transaction identifies a payer phone number, amount, receipt and nominee. Do not describe paid voting as anonymous. The university must approve the pay-to-vote model and its eligibility, privacy, refund and anti-abuse rules before launch.
 
-Never log ballot payloads, plaintext codes, admin tokens, or secret values. The university should determine lawful basis, privacy notice, retention/deletion, authorised access, backup/recovery, result review/certification, dates, tie rules, and escalation contacts before a live event. Seek review from the university's data-protection lead and assess whether a DPIA is required.
+Never log ballot payloads, plaintext codes, admin tokens, payer phone numbers, M-PESA callback payloads, receipts or secret values. The university should determine lawful basis, privacy notice, retention/deletion, authorised access, backup/recovery, result review/certification, dates, tie rules, and escalation contacts before a live event. Seek review from the university's data-protection lead and assess whether a DPIA is required.
 
 ## Design identity
 
