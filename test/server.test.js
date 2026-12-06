@@ -342,6 +342,7 @@ test("M-PESA checkout calculates quantity server-side and reuses an idempotency 
   };
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, options = {}) => {
+    if (String(url).startsWith("http://127.0.0.1:")) return originalFetch(url, options);
     darajaCalls += 1;
     if (String(url).includes("/oauth/v1/generate")) {
       return { ok: true, json: async () => ({ access_token: "sandbox-token", expires_in: "3600" }) };
