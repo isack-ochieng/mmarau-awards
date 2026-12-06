@@ -118,6 +118,7 @@ function darajaReady(settings) {
     settings.mpesaShortcode && settings.mpesaPasskey && String(settings.mpesaCallbackSecret || "").length >= 32);
 }
 
+function adminAuthorized(request, token) {
   if (!token) return false;
   const supplied = request.headers.authorization?.replace(/^Bearer\s+/i, "") || "";
   const expectedBuffer = Buffer.from(token);
