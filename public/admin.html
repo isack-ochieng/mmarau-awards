@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#28211d">
-  <meta name="description" content="MMU Awards staff workspace.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#211f1b">
+  <meta name="description" content="The secure MMU Awards staff workspace.">
   <link rel="icon" href="/mmarau-logo.png" type="image/png">
   <link rel="stylesheet" href="/admin.css">
   <script src="/admin.js" defer></script>
@@ -12,95 +12,193 @@
 </head>
 <body>
   <a class="skip-link" href="#workspace-main">Skip to workspace</a>
+
   <header class="admin-header">
-    <a href="/" class="admin-brand"><img src="/mmarau-logo.png" alt="Maasai Mara University"><span></span><b>MMU <small>AWARDS</small></b></a>
-    <a class="back-link" href="/">← Back to the public awards site</a>
+    <a href="/" class="admin-brand" aria-label="MMU Awards home">
+      <img src="/mmarau-logo.png" alt="Maasai Mara University emblem">
+      <span class="brand-divider" aria-hidden="true"></span>
+      <span class="brand-wordmark"><strong>MMU</strong><small>AWARDS OFFICE</small></span>
+    </a>
+    <a class="back-link" href="/"><span aria-hidden="true">←</span> Public awards site</a>
   </header>
 
   <main id="workspace-main" class="admin-shell">
     <section class="admin-welcome">
-      <div><span class="admin-kicker">MAASAI MARA UNIVERSITY / AWARDS OFFICE</span><h1>The people behind<br><em>the celebration.</em></h1></div>
-      <p>A clear view of nominations, the election stage and ballot-code operations. Staff actions are recorded for operational accountability.</p>
+      <div>
+        <span class="admin-kicker">MAASAI MARA UNIVERSITY <i aria-hidden="true">/</i> AWARDS OFFICE</span>
+        <h1>The work behind<br><em>the recognition.</em></h1>
+      </div>
+      <p>Review nominations, manage the election stage and prepare secure ballot-code distribution from one staff workspace.</p>
     </section>
 
-    <section id="login-panel" class="login-panel">
+    <section id="login-panel" class="login-panel" aria-labelledby="login-title">
       <div class="login-emblem" aria-hidden="true">✦</div>
-      <div><span class="admin-kicker">STAFF ACCESS</span><h2>Welcome to the awards desk.</h2><p>Enter the staff access key provided by the awards administrator.</p></div>
+      <div class="login-copy">
+        <span class="admin-kicker">RESTRICTED STAFF ACCESS</span>
+        <h2 id="login-title">Welcome to the awards desk.</h2>
+        <p>Use the staff access key issued by the election administrator. Your key is sent securely to the server and is not saved in browser storage.</p>
+      </div>
       <form id="auth-form">
         <label for="admin-token">Staff access key</label>
-        <input id="admin-token" type="password" autocomplete="current-password" required placeholder="Enter your staff access key">
+        <div class="password-field">
+          <input id="admin-token" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required maxlength="128" placeholder="Enter your access key">
+          <button id="toggle-token" class="password-toggle" type="button" aria-pressed="false">Show</button>
+        </div>
         <button class="admin-button admin-button-brick" type="submit"><span>Open workspace</span><span aria-hidden="true">↗</span></button>
         <p id="auth-message" class="admin-message" role="status" aria-live="polite"></p>
       </form>
     </section>
 
-    <section id="admin-workspace" hidden>
+    <section id="admin-workspace" hidden aria-label="Awards administration">
       <div class="workspace-toolbar">
-        <div><span class="admin-kicker">ELECTION CONTROL ROOM</span><h2 id="election-title">MMU Awards</h2><p id="election-id" class="election-id"></p></div>
-        <div class="toolbar-actions"><button class="admin-button admin-button-light" id="refresh-workspace" type="button">Refresh data ↻</button><button class="text-button" id="logout-button" type="button">Sign out</button></div>
-      </div>
-
-      <div class="overview-grid" aria-live="polite">
-        <article class="overview-card overview-feature"><span>Current phase</span><strong id="stat-phase">—</strong><small>Controls which public actions are available</small></article>
-        <article class="overview-card"><span>Pending review</span><strong id="stat-pending">—</strong><small>Awaiting a staff decision</small></article>
-        <article class="overview-card"><span>Approved</span><strong id="stat-approved">—</strong><small>Eligible for the shortlist</small></article>
-        <article class="overview-card"><span>Ballots recorded</span><strong id="stat-ballots">—</strong><small>Submitted ballot documents</small></article>
-      </div>
-
-      <section class="phase-control panel">
-        <div class="panel-heading"><div><span class="admin-kicker">ELECTION OPERATIONS</span><h3>Election phase</h3></div><span class="panel-index">01</span></div>
-        <p>Changing the phase updates the live election record in MongoDB. The public site responds to the new phase immediately; a redeployment is not required.</p>
-        <div class="phase-controls">
-          <label for="phase-select">Set election phase<select id="phase-select">
-            <option value="draft">Draft — preparation</option>
-            <option value="nominations">Nominations — open submissions</option>
-            <option value="voting">Voting — ballots enabled</option>
-            <option value="closed">Closed — publish results</option>
-          </select></label>
-          <button class="admin-button admin-button-dark" id="save-phase" type="button">Save phase <span aria-hidden="true">↗</span></button>
+        <div class="workspace-title">
+          <span class="admin-kicker">ELECTION CONTROL ROOM</span>
+          <h2 id="election-title">MMU Awards</h2>
+          <p id="election-id" class="election-id"></p>
         </div>
-        <p class="admin-message" id="phase-message" role="status"></p>
-        <div class="phase-warning"><b>Before you change a phase</b><span>Confirm dates, nominee approvals, voter eligibility and ballot-code distribution with the election lead. Closing the election makes results public.</span></div>
+        <div class="toolbar-actions">
+          <span id="database-status" class="status-pill status-neutral" role="status" aria-live="polite">
+            <i aria-hidden="true"></i><span id="database-status-copy">Checking database</span>
+          </span>
+          <button class="admin-button admin-button-light" id="refresh-workspace" type="button"><span>Refresh data</span><span aria-hidden="true">↻</span></button>
+          <button class="text-button" id="logout-button" type="button">Sign out</button>
+        </div>
+      </div>
+
+      <nav class="workspace-nav" aria-label="Workspace sections">
+        <a href="#overview-section">Overview</a>
+        <a href="#phase-section">Election phase</a>
+        <a href="#nominations-section">Nominations</a>
+        <a href="#codes-section">Ballot codes</a>
+        <a href="#activity-section">Activity</a>
+      </nav>
+
+      <section id="overview-section" class="overview-section" aria-labelledby="overview-title">
+        <div class="section-intro">
+          <div><span class="admin-kicker">AT A GLANCE</span><h3 id="overview-title">Election overview</h3></div>
+          <span class="section-note">Live counts from the election database</span>
+        </div>
+        <div class="overview-grid" aria-live="polite">
+          <article class="overview-card overview-feature">
+            <span>Current phase</span><strong id="stat-phase">—</strong>
+            <small>Controls public participation</small>
+          </article>
+          <article class="overview-card">
+            <span>Pending review</span><strong id="stat-pending">—</strong>
+            <small>Awaiting a staff decision</small>
+          </article>
+          <article class="overview-card">
+            <span>Approved nominees</span><strong id="stat-approved">—</strong>
+            <small>Included in the official shortlist</small>
+          </article>
+          <article class="overview-card">
+            <span>Ballots recorded</span><strong id="stat-ballots">—</strong>
+            <small>Submitted ballots</small>
+          </article>
+        </div>
+      </section>
+
+      <section id="phase-section" class="panel phase-control" aria-labelledby="phase-title">
+        <div class="panel-heading">
+          <div><span class="admin-kicker">01 / ELECTION OPERATIONS</span><h3 id="phase-title">Election phase</h3></div>
+          <span class="panel-index" aria-hidden="true">01</span>
+        </div>
+        <p class="panel-description">The selected phase is stored in MongoDB. Changes take effect on the public site immediately; no redeployment is needed.</p>
+        <div class="phase-controls">
+          <label for="phase-select">Set election phase
+            <select id="phase-select">
+              <option value="draft">Draft — preparation</option>
+              <option value="nominations">Nominations — open submissions</option>
+              <option value="voting">Voting — ballots enabled</option>
+              <option value="closed">Closed — publish results</option>
+            </select>
+          </label>
+          <button class="admin-button admin-button-dark" id="save-phase" type="button"><span>Save phase</span><span aria-hidden="true">↗</span></button>
+        </div>
+        <p class="admin-message" id="phase-message" role="status" aria-live="polite"></p>
+        <div class="phase-warning">
+          <b>Before you change a phase</b>
+          <span>Confirm dates, nominee approvals, voter eligibility and ballot-code distribution with the election lead. Closing the election makes results public.</span>
+        </div>
       </section>
 
       <div class="operations-grid">
-        <section class="panel nominations-panel">
-          <div class="panel-heading"><div><span class="admin-kicker">NOMINATION DESK</span><h3>Review submissions</h3></div><span class="panel-index">02</span></div>
-          <div class="queue-toolbar">
-            <label for="nomination-filter">Show<select id="nomination-filter"><option value="pending">Pending review</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></label>
-            <button class="small-refresh" id="refresh-queue" type="button">Refresh ↻</button>
+        <section id="nominations-section" class="panel nominations-panel" aria-labelledby="nominations-title">
+          <div class="panel-heading">
+            <div><span class="admin-kicker">02 / NOMINATION DESK</span><h3 id="nominations-title">Review submissions</h3></div>
+            <span class="panel-index" aria-hidden="true">02</span>
           </div>
-          <p id="queue-message" class="admin-message" role="status"></p>
-          <div id="nomination-queue" class="nomination-queue"><p class="queue-empty">Sign in to load the nomination queue.</p></div>
+          <div class="queue-toolbar">
+            <label for="nomination-filter">Review status
+              <select id="nomination-filter">
+                <option value="pending">Pending review</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Declined</option>
+              </select>
+            </label>
+            <button class="small-refresh" id="refresh-queue" type="button">Refresh queue ↻</button>
+          </div>
+          <label class="search-field" for="queue-search">
+            <span>Find a submission</span>
+            <input id="queue-search" type="search" placeholder="Search name, category or reason" autocomplete="off">
+          </label>
+          <div class="queue-summary"><span id="queue-count">Sign in to load nominations</span></div>
+          <p id="queue-message" class="admin-message" role="status" aria-live="polite"></p>
+          <div id="nomination-queue" class="nomination-queue" aria-live="polite">
+            <p class="queue-empty">Sign in to load the nomination queue.</p>
+          </div>
         </section>
 
-        <section class="panel codes-panel">
-          <div class="panel-heading"><div><span class="admin-kicker">BALLOT OPERATIONS</span><h3>Issue campus codes</h3></div><span class="panel-index">03</span></div>
-          <p>Generate random single-use codes only after each voter's eligibility has been checked against an authorised university roster.</p>
+        <section id="codes-section" class="panel codes-panel" aria-labelledby="codes-title">
+          <div class="panel-heading">
+            <div><span class="admin-kicker">03 / BALLOT OPERATIONS</span><h3 id="codes-title">Issue campus codes</h3></div>
+            <span class="panel-index" aria-hidden="true">03</span>
+          </div>
+          <p class="panel-description">Generate random, single-use ballot codes only after each voter's eligibility has been checked against an authorised university roster.</p>
           <form id="code-form">
-            <label for="code-count">Number of codes <input id="code-count" name="count" type="number" min="1" max="100" value="10" required></label>
+            <label for="code-count">Number of codes
+              <input id="code-count" name="count" type="number" min="1" max="100" value="10" inputmode="numeric" required>
+            </label>
             <button class="admin-button admin-button-brick" type="submit"><span>Generate codes</span><span aria-hidden="true">↗</span></button>
           </form>
-          <p id="code-message" class="admin-message" role="status"></p>
+          <p id="code-message" class="admin-message" role="status" aria-live="polite"></p>
           <div id="code-output-panel" class="code-output-panel" hidden>
-            <div class="code-output-head"><strong>New codes — shown once</strong><button id="copy-codes" class="small-refresh" type="button">Copy all</button></div>
+            <div class="code-output-head">
+              <div><strong>New ballot codes</strong><small>Plaintext is visible only once.</small></div>
+              <button id="copy-codes" class="small-refresh" type="button">Copy all</button>
+            </div>
             <textarea id="code-output" rows="8" readonly spellcheck="false" aria-label="Newly generated one-time ballot codes"></textarea>
             <button id="clear-codes" type="button" class="text-button">Clear codes from this screen</button>
           </div>
-          <div class="phase-warning"><b>Protect the codes</b><span>Never publish them or send them through a public channel. The database stores keyed hashes, not these plaintext values.</span></div>
+          <div class="phase-warning">
+            <b>Protect the codes</b>
+            <span>Never publish codes or send them through a public channel. MongoDB stores keyed hashes, not the plaintext values.</span>
+          </div>
+          <div class="code-stats">
+            <div><strong id="stat-issued">—</strong><span>Codes issued</span></div>
+            <div><strong id="stat-redeemed">—</strong><span>Codes redeemed</span></div>
+            <div><strong id="stat-rejected">—</strong><span>Nominations declined</span></div>
+          </div>
         </section>
       </div>
 
-      <section class="panel data-note">
-        <div><span class="admin-kicker">OPERATIONAL COUNTS</span><h3>Code activity</h3></div>
-        <div class="code-stats"><div><strong id="stat-issued">—</strong><span>Codes issued</span></div><div><strong id="stat-redeemed">—</strong><span>Codes redeemed</span></div><div><strong id="stat-rejected">—</strong><span>Nominations declined</span></div></div>
+      <section id="activity-section" class="panel activity-panel" aria-labelledby="activity-title">
+        <div class="panel-heading">
+          <div><span class="admin-kicker">04 / ACCOUNTABILITY</span><h3 id="activity-title">Recent staff activity</h3></div>
+          <button id="refresh-activity" class="small-refresh" type="button">Refresh activity ↻</button>
+        </div>
+        <p class="panel-description">A short operational history of election-phase changes, nomination decisions and ballot-code batches. Plaintext ballot codes and ballot choices are never shown here.</p>
+        <p id="activity-message" class="admin-message" role="status" aria-live="polite"></p>
+        <ol id="activity-list" class="activity-list">
+          <li class="activity-empty">Staff activity will appear here after sign-in.</li>
+        </ol>
       </section>
     </section>
   </main>
 
   <footer class="admin-footer">
-    <span>MMU AWARDS / STAFF WORKSPACE</span>
-    <span>Built with care by <a href="https://isack-ochieng.pages.dev" target="_blank" rel="noopener noreferrer">Isack Ochieng</a></span>
+    <span>MMU AWARDS <i aria-hidden="true">/</i> STAFF WORKSPACE</span>
+    <span>Designed and developed by <a href="https://isack-ochieng.pages.dev" target="_blank" rel="noopener noreferrer">Isack Ochieng</a></span>
   </footer>
 </body>
 </html>
