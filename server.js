@@ -11,6 +11,8 @@ const publicRoot = path.join(root, "public");
 const maxBodyBytes = 16 * 1024;
 const maxNominationBodyBytes = 1.5 * 1024 * 1024;
 const maxProfileImageBytes = 900 * 1024;
+const votePriceKes = 10;
+const maxVotesPerPurchase = 100;
 const allowedPhases = new Set(["draft", "nominations", "voting", "closed"]);
 const categories = JSON.parse(await readFile(path.join(root, "data", "award-categories.json"), "utf8"));
 const electionDefaults = JSON.parse(await readFile(path.join(root, "data", "election.json"), "utf8"));
@@ -37,7 +39,14 @@ export function getSettings(env = process.env) {
     databaseName: env.MONGODB_DATABASE || electionDefaults.databaseName || "mmu_awards",
     voterHashSecret: env.VOTER_HASH_SECRET || "",
     adminToken: env.AWARDS_ADMIN_TOKEN || "",
-    publicBaseUrl: (env.PUBLIC_BASE_URL || "https://mmarau-awards.onrender.com").replace(/\/+$/, "")
+    publicBaseUrl: (env.PUBLIC_BASE_URL || "https://mmarau-awards.onrender.com").replace(/\/+$/, ""),
+    mpesaEnvironment: env.MPESA_ENVIRONMENT === "sandbox" ? "sandbox" : "production",
+    mpesaConsumerKey: env.MPESA_CONSUMER_KEY || "",
+    mpesaConsumerSecret: env.MPESA_CONSUMER_SECRET || "",
+    mpesaShortcode: env.MPESA_SHORTCODE || "",
+    mpesaPasskey: env.MPESA_PASSKEY || "",
+    mpesaTransactionType: env.MPESA_TRANSACTION_TYPE === "CustomerBuyGoodsOnline" ? "CustomerBuyGoodsOnline" : "CustomerPayBillOnline",
+    mpesaCallbackSecret: env.MPESA_CALLBACK_SECRET || ""
   };
 }
 
@@ -87,6 +96,28 @@ function requireText(value, label, maxLength) {
 }
 
 function adminAuthorized(request, token) {
+function normaliseKenyanPhone(value) {
+  if (typeof value !== "string") throw Object.assign(new Error("Enter a Kenyan M-PESA phone number."), { status: 400 });
+  let phone = value.trim().replace(/[\\s()-]/g, "");
+  if (phone.startsWith("+")) phone = phone.slice(1);
+  if (/^0[17]\\d{8}$/.test(phone)) phone = "254" + phone.slice(1);
+  if (!/^254[17]\\d{8}$/.test(phone)) {
+    throw Object.assign(new Error("Use a valid Kenyan number, for example 0712345678 or 254712345678."), { status: 400 });
+  }
+  return phone;
+}
+
+function darajaTimestamp(date = new Date()) {
+  const two = (number) => String(number).padStart(2, "0");
+  return String(date.getUTCFullYear()) + two(date.getUTCMonth() + 1) + two(date.getUTCDate()) +
+    two(date.getUTCHours()) + two(date.getUTCMinutes()) + two(date.getUTCSeconds());
+}
+
+function darajaReady(settings) {
+  return Boolean(settings.mpesaConsumerKey && settings.mpesaConsumerSecret &&
+    settings.mpesaShortcode && settings.mpesaPasskey && settings.mpesaCallbackSecret.length >= 32);
+}
+
   if (!token) return false;
   const supplied = request.headers.authorization?.replace(/^Bearer\s+/i, "") || "";
   const expectedBuffer = Buffer.from(token);
@@ -148,7 +179,9 @@ function mapNomination(nomination) {
 }
 
 export function createApp({ database = null, mongoClient = null, settings = getSettings() } = {}) {
-  const preview = { nominations: [], ballots: [], voterTokens: new Map(), events: [] };
+  const preview = { nominations: [], ballots: [], voterTokens: new Map(), payments: new Map(), votePurchases: [], events: [] };
+  let cachedMpesaToken = "";
+  let cachedMpesaTokenExpiresAt = 0;
 
   async function currentPhase() {
     if (!database) return settings.phase;
@@ -199,10 +232,14 @@ export function createApp({ database = null, mongoClient = null, settings = getS
     const ballots = database
       ? await database.collection("ballots").find({ electionId: settings.electionId }, { projection: { choices: 1 } }).toArray()
       : preview.ballots.filter((ballot) => ballot.electionId === settings.electionId);
+    const purchases = database
+      ? await database.collection("votePurchases").find({ electionId: settings.electionId }, { projection: { nomineeId: 1, quantity: 1 } }).toArray()
+      : preview.votePurchases.filter((purchase) => purchase.electionId === settings.electionId);
     const totals = new Map();
     for (const ballot of ballots) {
       for (const choice of ballot.choices) totals.set(choice.nomineeId, (totals.get(choice.nomineeId) || 0) + 1);
     }
+    for (const purchase of purchases) totals.set(purchase.nomineeId, (totals.get(purchase.nomineeId) || 0) + purchase.quantity);
     return (await approvedNominations())
       .map((nominee) => ({ ...nominee, votes: totals.get(nominee.id) || 0 }))
       .sort((a, b) => b.votes - a.votes || a.name.localeCompare(b.name));
@@ -212,6 +249,152 @@ export function createApp({ database = null, mongoClient = null, settings = getS
     const record = { electionId: settings.electionId, ...event, createdAt: new Date() };
     if (database) await database.collection("adminEvents").insertOne(record);
     else preview.events.push(record);
+  }
+
+  async function getMpesaAccessToken() {
+    if (cachedMpesaToken && Date.now() < cachedMpesaTokenExpiresAt - 60000) return cachedMpesaToken;
+    const base = settings.mpesaEnvironment === "sandbox" ? "https://sandbox.safaricom.co.ke" : "https://api.safaricom.co.ke";
+    const credentials = Buffer.from(settings.mpesaConsumerKey + ":" + settings.mpesaConsumerSecret).toString("base64");
+    const response = await fetch(base + "/oauth/v1/generate?grant_type=client_credentials", {
+      headers: { authorization: "Basic " + credentials, accept: "application/json" },
+      signal: AbortSignal.timeout(15000)
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.access_token) throw new Error("M-PESA authentication failed. Check Daraja credentials and environment.");
+    cachedMpesaToken = payload.access_token;
+    cachedMpesaTokenExpiresAt = Date.now() + Math.max(60, Number(payload.expires_in) || 3599) * 1000;
+    return cachedMpesaToken;
+  }
+
+  async function initiateMpesaPayment({ paymentId, phoneNumber, quantity, amountKes }) {
+    const base = settings.mpesaEnvironment === "sandbox" ? "https://sandbox.safaricom.co.ke" : "https://api.safaricom.co.ke";
+    const timestamp = darajaTimestamp();
+    const password = Buffer.from(settings.mpesaShortcode + settings.mpesaPasskey + timestamp).toString("base64");
+    const callbackUrl = settings.publicBaseUrl + "/api/payments/mpesa/callback/" + encodeURIComponent(settings.mpesaCallbackSecret);
+    if (!callbackUrl.startsWith("https://")) throw new Error("The M-PESA callback URL must use HTTPS.");
+    const payload = {
+      BusinessShortCode: settings.mpesaShortcode,
+      Password: password,
+      Timestamp: timestamp,
+      TransactionType: settings.mpesaTransactionType,
+      Amount: amountKes,
+      PartyA: phoneNumber,
+      PartyB: settings.mpesaShortcode,
+      PhoneNumber: phoneNumber,
+      CallBackURL: callbackUrl,
+      AccountReference: "MMUA" + paymentId.replace(/-/g, "").slice(0, 8).toUpperCase(),
+      TransactionDesc: "MMU Awards " + quantity + " vote" + (quantity === 1 ? "" : "s")
+    };
+    const accessToken = await getMpesaAccessToken();
+    const response = await fetch(base + "/mpesa/stkpush/v1/processrequest", {
+      method: "POST",
+      headers: { authorization: "Bearer " + accessToken, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(20000)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.ResponseCode !== "0" || !result.CheckoutRequestID) {
+      throw new Error(String(result.errorMessage || result.ResponseDescription || "M-PESA could not start the payment request.").slice(0, 220));
+    }
+    return result;
+  }
+
+  function callbackMetadata(items) {
+    const output = {};
+    for (const item of Array.isArray(items) ? items : []) {
+      if (item && typeof item.Name === "string") output[item.Name] = item.Value;
+    }
+    return output;
+  }
+
+  async function processMpesaCallback(body) {
+    const callback = body?.Body?.stkCallback;
+    if (!callback || typeof callback.CheckoutRequestID !== "string") return;
+    const payment = await database.collection("payments").findOne({
+      electionId: settings.electionId,
+      checkoutRequestId: callback.CheckoutRequestID
+    });
+    if (!payment) return;
+    const resultCode = Number(callback.ResultCode);
+    if (resultCode !== 0) {
+      const update = await database.collection("payments").updateOne(
+        { _id: payment._id, status: { $in: ["initiating", "pending"] } },
+        { $set: {
+          status: "failed",
+          resultCode,
+          resultDescription: String(callback.ResultDesc || "Payment was not completed.").slice(0, 220),
+          updatedAt: new Date(),
+          failedAt: new Date()
+        } }
+      );
+      if (update.modifiedCount) await recordAdminEvent({ type: "mpesa_payment_failed", paymentId: payment.paymentId, resultCode });
+      return;
+    }
+
+    const metadata = callbackMetadata(callback.CallbackMetadata?.Item);
+    const receivedAmount = Number(metadata.Amount);
+    const receipt = typeof metadata.MpesaReceiptNumber === "string" ? metadata.MpesaReceiptNumber.trim() : "";
+    let paidPhone = "";
+    try { paidPhone = normaliseKenyanPhone(String(metadata.PhoneNumber || "")); } catch {}
+    const detailsMatch = receivedAmount === payment.amountKes &&
+      paidPhone === payment.phoneNumber &&
+      /^[A-Z0-9]{8,20}$/i.test(receipt);
+
+    if (!detailsMatch) {
+      const update = await database.collection("payments").updateOne(
+        { _id: payment._id, status: { $in: ["initiating", "pending"] } },
+        { $set: {
+          status: "review",
+          resultCode,
+          resultDescription: "Payment callback details require manual reconciliation.",
+          callbackAmountKes: Number.isFinite(receivedAmount) ? receivedAmount : null,
+          callbackPhoneNumber: paidPhone || null,
+          callbackReceipt: receipt || null,
+          updatedAt: new Date()
+        } }
+      );
+      if (update.modifiedCount) await recordAdminEvent({ type: "mpesa_payment_review", paymentId: payment.paymentId });
+      return;
+    }
+
+    const session = mongoClient.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const updated = await database.collection("payments").updateOne(
+          { _id: payment._id, status: { $in: ["initiating", "pending"] } },
+          { $set: {
+            status: "paid",
+            mpesaReceiptNumber: receipt,
+            paidAt: new Date(),
+            resultCode,
+            resultDescription: String(callback.ResultDesc || "Payment confirmed.").slice(0, 220),
+            updatedAt: new Date()
+          } },
+          { session }
+        );
+        if (updated.modifiedCount !== 1) return;
+        await database.collection("votePurchases").insertOne({
+          electionId: settings.electionId,
+          paymentId: payment.paymentId,
+          nomineeId: payment.nomineeId,
+          category: payment.category,
+          quantity: payment.quantity,
+          amountKes: payment.amountKes,
+          mpesaReceiptNumber: receipt,
+          createdAt: new Date()
+        }, { session });
+        await database.collection("adminEvents").insertOne({
+          electionId: settings.electionId,
+          type: "mpesa_payment_confirmed",
+          paymentId: payment.paymentId,
+          quantity: payment.quantity,
+          amountKes: payment.amountKes,
+          createdAt: new Date()
+        }, { session });
+      });
+    } finally {
+      await session.endSession();
+    }
   }
 
   async function adminOverview() {
