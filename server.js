@@ -9,6 +9,8 @@ import { MongoClient, ObjectId } from "mongodb";
 const root = path.dirname(fileURLToPath(import.meta.url));
 const publicRoot = path.join(root, "public");
 const maxBodyBytes = 16 * 1024;
+const maxNominationBodyBytes = 1.5 * 1024 * 1024;
+const maxProfileImageBytes = 900 * 1024;
 const allowedPhases = new Set(["draft", "nominations", "voting", "closed"]);
 const categories = JSON.parse(await readFile(path.join(root, "data", "award-categories.json"), "utf8"));
 const electionDefaults = JSON.parse(await readFile(path.join(root, "data", "election.json"), "utf8"));
@@ -34,7 +36,8 @@ export function getSettings(env = process.env) {
     electionId: env.AWARDS_ELECTION_ID || electionDefaults.electionId,
     databaseName: env.MONGODB_DATABASE || electionDefaults.databaseName || "mmu_awards",
     voterHashSecret: env.VOTER_HASH_SECRET || "",
-    adminToken: env.AWARDS_ADMIN_TOKEN || ""
+    adminToken: env.AWARDS_ADMIN_TOKEN || "",
+    publicBaseUrl: (env.PUBLIC_BASE_URL || "https://mmarau-awards.onrender.com").replace(/\\/+$/, "")
   };
 }
 
@@ -57,12 +60,12 @@ function applySecurityHeaders(response) {
   );
 }
 
-async function readJson(request) {
+async function readJson(request, limit = maxBodyBytes) {
   let size = 0;
   const chunks = [];
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > maxBodyBytes) {
+    if (size > limit) {
       throw Object.assign(new Error("Request body is too large."), { status: 413 });
     }
     chunks.push(chunk);
@@ -91,9 +94,49 @@ function adminAuthorized(request, token) {
   return suppliedBuffer.length === expectedBuffer.length && timingSafeEqual(suppliedBuffer, expectedBuffer);
 }
 
+function profileImageBuffer(profileImage) {
+  if (!profileImage?.data) return null;
+  if (Buffer.isBuffer(profileImage.data)) return profileImage.data;
+  if (profileImage.data instanceof Uint8Array) return Buffer.from(profileImage.data);
+  if (typeof profileImage.data.value === "function") return Buffer.from(profileImage.data.value(true));
+  return null;
+}
+
+function parseProfileImage(value) {
+  if (value == null || value === "") return null;
+  if (typeof value !== "string" || value.length > Math.ceil(maxProfileImageBytes * 4 / 3) + 128) {
+    throw Object.assign(new Error("The profile photo must be 900 KB or smaller."), { status: 400 });
+  }
+  const match = value.match(/^data:(image\\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/i);
+  if (!match) throw Object.assign(new Error("Upload a JPEG, PNG or WebP profile photo."), { status: 400 });
+  const contentType = match[1].toLowerCase();
+  const encoded = match[2];
+  const data = Buffer.from(encoded, "base64");
+  if (!data.length || data.length > maxProfileImageBytes || data.toString("base64") !== encoded) {
+    throw Object.assign(new Error("The profile photo must be a valid image no larger than 900 KB."), { status: 400 });
+  }
+  const isJpeg = contentType === "image/jpeg" && data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+  const isPng = contentType === "image/png" && data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  const isWebp = contentType === "image/webp" && data.length >= 12 && data.toString("ascii", 0, 4) === "RIFF" && data.toString("ascii", 8, 12) === "WEBP";
+  if (!isJpeg && !isPng && !isWebp) {
+    throw Object.assign(new Error("The uploaded file does not match a supported image format."), { status: 400 });
+  }
+  return { contentType, data, size: data.length, uploadedAt: new Date() };
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[character]);
+}
+
 function mapNomination(nomination) {
+  const id = nomination._id?.toString() || nomination.id;
+  const hasProfileImage = Boolean(profileImageBuffer(nomination.profileImage));
   return {
-    id: nomination._id?.toString() || nomination.id,
+    id,
+    profileImageUrl: hasProfileImage ? "/media/nominees/" + encodeURIComponent(id) : null,
+    shareUrl: "/nominee/" + encodeURIComponent(id),
     category: nomination.category,
     name: nomination.name,
     affiliation: nomination.affiliation,
@@ -206,6 +249,92 @@ export function createApp({ database = null, mongoClient = null, settings = getS
     };
   }
 
+  async function findApprovedNominee(id) {
+    if (database) {
+      if (!ObjectId.isValid(id)) return null;
+      return database.collection("nominations").findOne({
+        _id: new ObjectId(id),
+        electionId: settings.electionId,
+        status: "approved"
+      });
+    }
+    return preview.nominations.find((entry) =>
+      entry.id === id && entry.electionId === settings.electionId && entry.status === "approved"
+    ) || null;
+  }
+
+  async function serveNomineeImage(response, id, method = "GET") {
+    if (!/^([a-f\\d]{24}|[a-f\\d-]{36})$/i.test(id)) {
+      response.writeHead(404, { "cache-control": "no-store" });
+      return response.end("Not found");
+    }
+    const nominee = await findApprovedNominee(id);
+    const image = profileImageBuffer(nominee?.profileImage);
+    if (!image) {
+      response.writeHead(404, { "cache-control": "no-store" });
+      return response.end("Not found");
+    }
+    response.writeHead(200, {
+      "content-type": nominee.profileImage.contentType || "application/octet-stream",
+      "content-length": image.length,
+      "cache-control": "public, max-age=3600, stale-while-revalidate=86400",
+      "x-content-type-options": "nosniff"
+    });
+    if (method === "HEAD") return response.end();
+    return response.end(image);
+  }
+
+  async function serveNomineePage(response, id, method = "GET") {
+    if (!/^([a-f\\d]{24}|[a-f\\d-]{36})$/i.test(id)) {
+      response.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+      return response.end("Nominee not found");
+    }
+    const phase = await currentPhase();
+    if (!["voting", "closed"].includes(phase)) {
+      response.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+      return response.end("Nominee not found");
+    }
+    const nominee = await findApprovedNominee(id);
+    if (!nominee) {
+      response.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+      return response.end("Nominee not found");
+    }
+
+    const awardCategories = await currentCategories();
+    const category = awardCategories.find((item) => item.id === nominee.category);
+    const profileUrl = settings.publicBaseUrl + "/nominee/" + encodeURIComponent(id);
+    const imageUrl = profileImageBuffer(nominee.profileImage)
+      ? settings.publicBaseUrl + "/media/nominees/" + encodeURIComponent(id)
+      : settings.publicBaseUrl + "/share-card.svg";
+    const title = nominee.name + " — " + (category?.title || "MMU Awards");
+    const description = (nominee.affiliation || "Maasai Mara University") + ". " +
+      String(nominee.reason || "Recognised in the MMU Awards.").slice(0, 180);
+    const template = await readFile(path.join(publicRoot, "nominee.html"), "utf8");
+    const replacements = {
+      "{{PAGE_TITLE}}": escapeHtml(title + " | MMU Awards"),
+      "{{OG_TITLE}}": escapeHtml(title),
+      "{{OG_DESCRIPTION}}": escapeHtml(description),
+      "{{CANONICAL_URL}}": escapeHtml(profileUrl),
+      "{{OG_IMAGE}}": escapeHtml(imageUrl),
+      "{{NOMINEE_IMAGE}}": escapeHtml(profileImageBuffer(nominee.profileImage) ? "/media/nominees/" + id : "/share-card.svg"),
+      "{{NOMINEE_ALT}}": escapeHtml("Portrait of " + nominee.name),
+      "{{NOMINEE_NAME}}": escapeHtml(nominee.name),
+      "{{NOMINEE_AFFILIATION}}": escapeHtml(nominee.affiliation || ""),
+      "{{CATEGORY_TITLE}}": escapeHtml(category?.title || "MMU Awards"),
+      "{{NOMINEE_SUMMARY}}": escapeHtml(String(nominee.reason || "").slice(0, 260)),
+      "{{VOTE_LINK}}": "/#vote",
+      "{{SHARE_TEXT}}": escapeHtml("Vote for " + nominee.name + " in " + (category?.title || "MMU Awards") + " at Maasai Mara University.")
+    };
+    const html = Object.entries(replacements).reduce((output, [key, value]) => output.split(key).join(value), template);
+    response.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "public, max-age=60, stale-while-revalidate=300",
+      "x-content-type-options": "nosniff"
+    });
+    if (method === "HEAD") return response.end();
+    return response.end(html);
+  }
+
   async function handleApi(request, response, url) {
     const { pathname } = url;
 
@@ -232,11 +361,15 @@ export function createApp({ database = null, mongoClient = null, settings = getS
 
     if (request.method === "POST" && pathname === "/api/nominations") {
       if (await currentPhase() !== "nominations") return sendJson(response, 409, { error: "Nominations are not open right now." });
-      const body = await readJson(request);
+      const body = await readJson(request, maxNominationBodyBytes);
       const awardCategories = await currentCategories();
       const category = awardCategories.find((item) => item.id === body.category);
       if (!category) return sendJson(response, 400, { error: "Choose a valid award category." });
       if (body.consent !== true) return sendJson(response, 400, { error: "Please confirm the nominee has agreed to be considered." });
+      const profileImage = parseProfileImage(body.profileImageData);
+      if (profileImage && body.publicProfileConsent !== true) {
+        return sendJson(response, 400, { error: "Confirm that you have permission to publish the nominee photo before uploading it." });
+      }
       const entry = {
         electionId: settings.electionId,
         category: category.id,
@@ -244,7 +377,8 @@ export function createApp({ database = null, mongoClient = null, settings = getS
         affiliation: requireText(body.affiliation, "Campus role or group", 80),
         reason: requireText(body.reason, "Nomination reason", 500),
         status: "pending",
-        submittedAt: new Date()
+        submittedAt: new Date(),
+        ...(profileImage ? { profileImage } : {})
       };
       await addNomination(entry);
       return sendJson(response, 201, { message: "Nomination received for staff review." });
@@ -448,8 +582,14 @@ export function createApp({ database = null, mongoClient = null, settings = getS
     applySecurityHeaders(response);
     try {
       const url = new URL(request.url, "http://localhost");
+      const nomineePageMatch = url.pathname.match(/^\\/nominee\\/([^/]+)\\/?$/);
+      const nomineeImageMatch = url.pathname.match(/^\\/media\\/nominees\\/([^/]+)\\/?$/);
       if (url.pathname.startsWith("/api/")) await handleApi(request, response, url);
-      else if (request.method === "GET" || request.method === "HEAD") await serveStatic(response, url.pathname, request.method);
+      else if ((request.method === "GET" || request.method === "HEAD") && nomineePageMatch) {
+        await serveNomineePage(response, decodeURIComponent(nomineePageMatch[1]), request.method);
+      } else if ((request.method === "GET" || request.method === "HEAD") && nomineeImageMatch) {
+        await serveNomineeImage(response, decodeURIComponent(nomineeImageMatch[1]), request.method);
+      } else if (request.method === "GET" || request.method === "HEAD") await serveStatic(response, url.pathname, request.method);
       else sendJson(response, 405, { error: "Method not allowed." });
     } catch (error) {
       if (!response.headersSent) sendJson(response, error.status || 500, { error: error.status ? error.message : "Something went wrong. Please try again." });
