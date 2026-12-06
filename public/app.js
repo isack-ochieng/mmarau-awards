@@ -20,7 +20,7 @@ async function requestJson(url, options = {}) {
     headers: { ...(options.body ? { "content-type": "application/json" } : {}), ...(options.headers || {}) }
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || "Something went wrong. Please try again.");
+  if (!response.ok) { const error = new Error(payload.error || "Something went wrong. Please try again."); error.status = response.status; throw error; }
   return payload;
 }
 
@@ -207,12 +207,13 @@ function renderBallot() {
 
 let selectedPurchaseNominee = null;
 let activePaymentId = "";
+let purchaseIdempotencyKey = "";
 let paymentPollTimer = null;
 let paymentPollAttempts = 0;
 
 function selectPurchaseNominee(nomineeId) {
   const nominee = appState.nominees.find((item) => item.id === nomineeId);
-  if (!nominee || activePaymentId) return;
+  if (!nominee || activePaymentId || purchaseIdempotencyKey) return;
   selectedPurchaseNominee = nominee;
   const category = appState.categories.find((item) => item.id === nominee.category);
   $("#purchase-nominee-id").value = nominee.id;
@@ -254,6 +255,7 @@ function showPaymentStatus(payment) {
     $("#payment-message").className = "form-feedback success";
     if (paymentPollTimer) clearTimeout(paymentPollTimer);
     activePaymentId = "";
+    purchaseIdempotencyKey = "";
     return;
   }
 
@@ -266,6 +268,7 @@ function showPaymentStatus(payment) {
     $("#payment-message").textContent = "No votes were added. A new payment can be started.";
     $("#payment-message").className = "form-feedback error";
     activePaymentId = "";
+    purchaseIdempotencyKey = "";
     return;
   }
 
@@ -464,7 +467,7 @@ $("#ballot-categories").addEventListener("click", (event) => {
 });
 
 $("#change-purchase-nominee").addEventListener("click", () => {
-  if (activePaymentId) return;
+  if (activePaymentId || purchaseIdempotencyKey) return;
   selectedPurchaseNominee = null;
   $("#paid-vote-form").reset();
   $("#paid-vote-form").hidden = true;
@@ -497,6 +500,7 @@ $("#paid-vote-form").addEventListener("submit", async (event) => {
     selectedPurchaseNominee.name + " at KSh " + amount.toLocaleString("en-KE") +
     "? An M-PESA prompt will be sent to " + phoneNumber + ".")) return;
 
+  if (!purchaseIdempotencyKey) purchaseIdempotencyKey = crypto.randomUUID();
   button.disabled = true;
   button.querySelector("span").textContent = "Sending M-PESA prompt…";
   $("#payment-message").textContent = "Contacting M-PESA securely…";
@@ -507,7 +511,8 @@ $("#paid-vote-form").addEventListener("submit", async (event) => {
       body: JSON.stringify({
         nomineeId: selectedPurchaseNominee.id,
         quantity,
-        phoneNumber
+        phoneNumber,
+        idempotencyKey: purchaseIdempotencyKey
       })
     });
     activePaymentId = response.paymentId;
@@ -516,9 +521,10 @@ $("#paid-vote-form").addEventListener("submit", async (event) => {
     showPaymentStatus(response);
     checkPaymentStatus();
   } catch (error) {
+    if (error.status && error.status < 500) purchaseIdempotencyKey = "";
     button.disabled = false;
-    button.querySelector("span").textContent = "Pay with M-PESA";
-    $("#payment-message").textContent = error.message;
+    button.querySelector("span").textContent = "Retry payment check";
+    $("#payment-message").textContent = error.status ? error.message : "We could not confirm the request reached the server. Retry this same purchase to check its existing status; do not start a new purchase." ;
     $("#payment-message").className = "form-feedback error";
   }
 });
