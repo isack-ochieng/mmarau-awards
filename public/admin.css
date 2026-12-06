@@ -343,3 +343,38 @@ button { touch-action: manipulation; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+
+/* Daraja payment monitoring. */
+.payment-summary-grid{margin:20px 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.payment-summary-grid>div{min-width:0;padding:13px;border:1px solid var(--line);background:#fffefa}
+.payment-summary-grid span{display:block;color:#897e70;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.05em}
+.payment-summary-grid strong{margin-top:8px;display:block;color:var(--brick);font:400 23px Georgia,serif;overflow-wrap:anywhere}
+.payments-toolbar{margin:15px 0 8px;display:flex;align-items:flex-end;justify-content:space-between;gap:14px}
+.payments-toolbar label{display:grid;gap:7px;color:#51473d;font-size:10px;font-weight:850}
+.payments-toolbar select{min-width:200px;min-height:42px;padding:10px;border:1px solid #ded3c1;color:var(--ink);background:#fffefa;font-size:12px}
+.payment-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.payment-record{min-width:0;padding:16px;border:1px solid var(--line);background:#fffefa}
+.payment-record-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.payment-record-top time{color:#938879;font-size:9px;text-align:right}
+.payment-status{min-height:24px;padding:0 9px;display:inline-flex;align-items:center;border:1px solid #ded3c1;color:#70675c;background:#f8f4eb;font-size:9px;font-weight:850;text-transform:uppercase}
+.payment-status-paid{border-color:#c8d9c9;color:var(--green);background:#f1f7f1}
+.payment-status-review{border-color:#e7c98b;color:#78551d;background:#fff8e9}
+.payment-status-failed{border-color:#e4c6c1;color:var(--brick);background:#fff5f2}
+.payment-status-pending{border-color:#d6c9a8;color:#78643b;background:#fbf7ed}
+.payment-record h4{margin:13px 0 3px;color:var(--charcoal);font:400 20px Georgia,serif;overflow-wrap:anywhere}
+.payment-record-category{margin:0;color:var(--brick);font-size:9px;font-weight:850}
+.payment-record-details{margin-top:13px;padding-top:12px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;border-top:1px solid var(--soft-line)}
+.payment-record-details span{min-width:0;display:grid;gap:4px}
+.payment-record-details small{color:#938879;font-size:8px;text-transform:uppercase}
+.payment-record-details strong{color:#4b4239;font-size:11px;overflow-wrap:anywhere}
+.payment-receipt{margin:12px 0 0;color:#7b705f;font-size:9px;overflow-wrap:anywhere}
+.payment-receipt b{color:var(--green);font-family:ui-monospace,Consolas,monospace}
+.payment-result-description{margin:10px 0 0;color:var(--brick);font-size:10px;line-height:1.5}
+@media(max-width:760px){
+ .payment-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .payments-toolbar{align-items:stretch;flex-direction:column}
+ .payments-toolbar select{width:100%}
+ .payment-list{grid-template-columns:1fr}
+ .payment-record{padding:14px}
+}
