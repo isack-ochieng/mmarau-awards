@@ -75,5 +75,19 @@
     "description": "Celebrating the club or society creating meaningful, visible change across the university community.",
     "symbol": "✥",
     "sortOrder": 11
+  },
+  {
+    "id": "student-innovator",
+    "title": "Student Innovator of the Year",
+    "description": "Celebrating a student who turns original ideas into practical solutions for campus or society.",
+    "symbol": "✧",
+    "sortOrder": 12
+  },
+  {
+    "id": "student-entrepreneur",
+    "title": "Student Entrepreneur of the Year",
+    "description": "Recognising a student building a venture, creating value and showing initiative through enterprise.",
+    "symbol": "◈",
+    "sortOrder": 13
   }
 ]
