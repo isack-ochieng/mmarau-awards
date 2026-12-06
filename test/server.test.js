@@ -171,3 +171,42 @@ test("serves public and staff pages with security headers and correct health sta
     assert.equal(health.body.storageMode, "preview");
   });
 });
+
+test("staff activity feed is protected and never returns plaintext ballot codes", async () => {
+  const settings = defaultSettings();
+  await withServer(settings, async (base) => {
+    assert.equal((await call(base, "/api/admin/events")).status, 401);
+
+    const nomination = await call(base, "/api/nominations", {
+      method: "POST",
+      body: {
+        category: "leader",
+        name: "Activity Feed Nominee",
+        affiliation: "Student representative",
+        reason: "Keeps the campus community connected.",
+        consent: true
+      }
+    });
+    assert.equal(nomination.status, 201);
+
+    const pending = await call(base, "/api/admin/nominations?status=pending", { token: settings.adminToken });
+    const nominationId = pending.body.nominations[0].id;
+    assert.equal((await call(base, "/api/admin/nominations/" + nominationId + "/approve", {
+      method: "POST",
+      token: settings.adminToken
+    })).status, 200);
+
+    const issued = await call(base, "/api/admin/voter-tokens", {
+      method: "POST",
+      token: settings.adminToken,
+      body: { count: 2 }
+    });
+    assert.equal(issued.status, 201);
+
+    const activity = await call(base, "/api/admin/events", { token: settings.adminToken });
+    assert.equal(activity.status, 200);
+    assert.ok(activity.body.events.some((event) => event.type === "nomination_approved"));
+    assert.ok(activity.body.events.some((event) => event.type === "voter_codes_issued" && event.count === 2));
+    assert.equal(JSON.stringify(activity.body).includes(issued.body.tokens[0]), false);
+  });
+});
