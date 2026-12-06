@@ -500,3 +500,55 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .nominee-card-copy { padding: 13px; }
   .nominee-card-copy h3 { margin-top: 16px; font-size: 18px; }
 }
+
+
+/* Paid voting and M-PESA checkout. */
+.ballot-category-heading{margin-bottom:13px;display:flex;align-items:baseline;justify-content:space-between;gap:15px;color:var(--brick);font-size:10px;font-weight:850}
+.ballot-category-heading small{color:#958a7a;font-size:9px;font-weight:500}
+.paid-nominee-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.paid-nominee-card{min-width:0;display:grid;grid-template-columns:86px minmax(0,1fr);border:1px solid var(--line);background:#fffefa}
+.paid-nominee-photo{position:relative;min-height:142px;overflow:hidden;display:grid;place-items:center;background:linear-gradient(145deg,#382a25,#78342d)}
+.paid-nominee-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.paid-nominee-initials{color:var(--gold-light);font:400 28px Georgia,serif}
+.paid-nominee-copy{min-width:0;padding:13px;display:flex;flex-direction:column;align-items:flex-start}
+.paid-nominee-copy h4{margin:0;color:var(--charcoal);font:400 18px/1.12 var(--serif);overflow-wrap:anywhere}
+.paid-nominee-copy p{margin:6px 0 8px;color:var(--muted);font-size:9px;line-height:1.45}
+.paid-nominee-copy>a{margin-top:auto;color:var(--brick);font-size:9px;font-weight:850}
+.buy-votes-button{width:100%;min-height:39px;margin-top:10px;padding:0 10px;border:0;color:white;background:var(--brick);font-size:9px;font-weight:850;cursor:pointer}
+.buy-votes-button:hover{background:var(--brick-deep)}
+.paid-vote-form{margin-top:24px;padding:23px;border:1px solid rgba(152,115,49,.26);background:#f9f4e9}
+.paid-vote-heading{display:flex;align-items:center;justify-content:space-between;gap:15px}
+.paid-vote-heading h3{margin:7px 0 0;color:var(--charcoal);font:400 clamp(24px,3vw,34px)/1.05 var(--serif)}
+.paid-vote-heading h3 em{color:var(--brick)}
+.purchase-category{margin:8px 0 18px;color:var(--brick);font-size:10px;font-weight:850;letter-spacing:.08em;text-transform:uppercase}
+.purchase-fields{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+.purchase-fields label{display:grid;gap:8px;color:#4a4037;font-size:10px;font-weight:850}
+.purchase-fields input{width:100%;min-height:48px;padding:12px 13px;border:1px solid #ddd2bd;color:var(--ink);background:#fffefa;font-size:15px}
+.purchase-fields small{color:#8f8577;font-size:9px;font-weight:500;line-height:1.5}
+.purchase-total{margin-top:18px;padding:15px 17px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 12px;border:1px solid #e3d5bd;background:var(--paper)}
+.purchase-total span{color:#7a7065;font-size:10px;font-weight:800}
+.purchase-total strong{grid-column:2;grid-row:1 / span 2;color:var(--brick);font:400 28px var(--serif)}
+.purchase-total small{color:#948878;font-size:9px}
+.purchase-submit{width:100%;margin-top:14px;justify-content:space-between}
+.payment-status-panel{margin-top:16px;padding:21px;display:grid;grid-template-columns:46px minmax(0,1fr) auto;align-items:center;gap:13px;border:1px solid #d9caa9;background:#fffdf7}
+.payment-status-icon{width:43px;height:43px;display:grid;place-items:center;border:1px solid var(--gold);border-radius:50%;color:var(--gold-deep);font-size:20px}
+.payment-status-panel h3{margin:6px 0;color:var(--charcoal);font:400 23px var(--serif)}
+.payment-status-panel p{margin:0;color:var(--muted);font-size:10px;line-height:1.6}
+.payment-status-panel .button{min-height:42px;padding:0 13px;font-size:9px;white-space:nowrap}
+@media(max-width:760px){
+ .paid-nominee-grid{grid-template-columns:1fr}
+ .paid-nominee-card{grid-template-columns:104px minmax(0,1fr)}
+ .paid-nominee-photo{min-height:152px}
+ .paid-nominee-copy{padding:13px}
+ .purchase-fields{grid-template-columns:1fr}
+ .paid-vote-form{padding:18px 15px}
+ .paid-vote-heading{align-items:flex-start}
+ .payment-status-panel{grid-template-columns:42px minmax(0,1fr)}
+ .payment-status-panel .button{grid-column:1/-1;width:100%}
+}
+@media(max-width:390px){
+ .paid-nominee-card{grid-template-columns:90px minmax(0,1fr)}
+ .paid-nominee-copy h4{font-size:16px}
+ .paid-vote-heading{display:block}
+ .paid-vote-heading .text-button{margin-top:7px}
+}
