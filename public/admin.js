@@ -77,8 +77,8 @@ function handleExpiredAccess() {
   $("#nomination-queue").innerHTML = '<p class="queue-empty">Sign in to load the nomination queue.</p>';
   $("#activity-list").innerHTML = '<li class="activity-empty">Sign in to view staff activity.</li>';
   $("#payment-list").innerHTML = '<p class="queue-empty">Sign in to load M-PESA transactions.</p>';
-  $("#code-output").value = "";
-  $("#code-output-panel").hidden = true;
+  $("#payment-list").innerHTML = '<p class="queue-empty">Sign in to load M-PESA transactions.</p>';
+  $("#payments-count").textContent = "Sign in to load transactions";
   message("#auth-message", "Your staff session is no longer authorised. Enter the access key again.", "error");
 }
 
