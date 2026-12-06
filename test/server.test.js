@@ -386,6 +386,14 @@ test("M-PESA checkout calculates quantity server-side and reuses an idempotency 
     assert.equal(repeated.body.status, "pending");
     assert.equal(paymentRecords.length, 1);
     assert.equal(darajaCalls, 2);
+
+    const secondPrompt = await call(base, "/api/payments/mpesa/stkpush", {
+      method: "POST",
+      body: { ...purchase, idempotencyKey: "b83bd44d-22c7-435c-84e6-3330edb0867a" }
+    });
+    assert.equal(secondPrompt.status, 409);
+    assert.equal(paymentRecords.length, 1);
+    assert.equal(darajaCalls, 2);
   } finally {
     globalThis.fetch = originalFetch;
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
