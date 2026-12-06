@@ -313,9 +313,13 @@ test("M-PESA checkout calculates quantity server-side and reuses an idempotency 
         findOne: async () => ({ _id: { toString: () => nomineeId }, name: "Nia Fashion", category: "fashionista" })
       };
       if (name === "payments") return {
-        findOne: async (query) => paymentRecords.find((item) =>
-          item.electionId === query.electionId && item.idempotencyKey === query.idempotencyKey
-        ) || null,
+        findOne: async (query) => paymentRecords.find((item) => {
+          if (item.electionId !== query.electionId) return false;
+          if (query.idempotencyKey) return item.idempotencyKey === query.idempotencyKey;
+          if (query.phoneNumber) return item.phoneNumber === query.phoneNumber &&
+            query.status?.$in?.includes(item.status);
+          return false;
+        }) || null,
         insertOne: async (record) => { paymentRecords.push({ ...record, _id: "payment-" + paymentRecords.length }); return { insertedId: "payment-" + paymentRecords.length }; },
         updateOne: async (query, update) => {
           const record = paymentRecords.find((item) => item.paymentId === query.paymentId && item.status === query.status);
