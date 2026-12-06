@@ -19,7 +19,9 @@ const activityLabels = {
   voter_codes_issued: "A legacy ballot-code batch was issued",
   mpesa_payment_confirmed: "An M-PESA payment was confirmed",
   mpesa_payment_failed: "An M-PESA payment failed",
-  mpesa_payment_review: "An M-PESA payment needs review"
+  mpesa_payment_review: "An M-PESA payment needs review",
+  mpesa_payment_manually_confirmed: "A reviewed M-PESA payment was confirmed by staff",
+  mpesa_payment_manually_declined: "A reviewed M-PESA payment was marked not received"
 };
 
 const dateFormatter = new Intl.DateTimeFormat("en-KE", {
@@ -228,8 +230,15 @@ async function loadPayments() {
         '<div class="payment-record-details"><span><small>Votes</small><strong>' + Number(payment.quantity || 0) + '</strong></span>' +
         '<span><small>Amount</small><strong>KSh ' + Number(payment.amountKes || 0).toLocaleString("en-KE") + '</strong></span>' +
         '<span><small>Payer</small><strong>' + escapeHtml(payment.phoneNumber || "—") + '</strong></span></div>' +
+        (payment.accountReference ? '<p class="payment-receipt">Account reference <b>' + escapeHtml(payment.accountReference) + '</b></p>' : '') +
         (payment.mpesaReceiptNumber ? '<p class="payment-receipt">M-PESA receipt <b>' + escapeHtml(payment.mpesaReceiptNumber) + '</b></p>' : '') +
         (payment.resultDescription && payment.status !== "paid" ? '<p class="payment-result-description">' + escapeHtml(payment.resultDescription) + '</p>' : '') +
+        (payment.status === "review" ? '<details class="payment-reconcile"><summary>Reconcile after checking M-PESA records</summary>' +
+          '<form data-reconcile-payment="' + escapeHtml(payment.paymentId) + '">' +
+          '<label>Decision<select name="decision"><option value="paid">Confirm payment received</option><option value="failed">Confirm payment was not received</option></select></label>' +
+          '<label class="reconcile-receipt-field">Verified M-PESA receipt<input name="mpesaReceiptNumber" type="text" maxlength="20" pattern="[A-Za-z0-9]{8,20}" placeholder="e.g. QKL123ABC4"></label>' +
+          '<label>Verification note<textarea name="note" minlength="20" maxlength="500" rows="3" required placeholder="Record how you checked the amount, payer, account reference and receipt in the M-PESA records."></textarea></label>' +
+          '<button class="review-action approve" type="submit">Save reconciliation</button></form></details>' : '') +
         '</article>';
     }).join("");
   } catch (error) {
@@ -404,6 +413,49 @@ $("#save-phase").addEventListener("click", async () => {
   } catch (error) {
     message("#phase-message", error.message, "error");
   } finally {
+    button.disabled = false;
+  }
+});
+
+$("#payment-list").addEventListener("change", (event) => {
+  const select = event.target.closest('select[name="decision"]');
+  if (!select) return;
+  const form = select.closest("form");
+  const receipt = form?.querySelector(".reconcile-receipt-field");
+  if (receipt) {
+    receipt.hidden = select.value !== "paid";
+    const input = receipt.querySelector("input");
+    if (input) input.required = select.value === "paid";
+  }
+});
+
+$("#payment-list").addEventListener("submit", async (event) => {
+  const form = event.target.closest("form[data-reconcile-payment]");
+  if (!form) return;
+  event.preventDefault();
+  const values = new FormData(form);
+  const decision = String(values.get("decision") || "");
+  const receipt = String(values.get("mpesaReceiptNumber") || "").trim();
+  const note = String(values.get("note") || "").trim();
+  if (decision === "paid" && !receipt) {
+    message("#payment-message", "Enter the receipt verified in the M-PESA records.", "error");
+    return;
+  }
+  const warning = decision === "paid"
+    ? "Confirm that the amount, payer phone, account reference and receipt match the M-PESA statement. This credits " + (form.dataset.reconcilePayment || "this purchase") + " once."
+    : "Confirm that you checked the M-PESA records and this payment was not received. No votes will be added.";
+  if (!window.confirm("Manually reconcile this payment?\n\n" + warning)) return;
+  const button = form.querySelector('[type="submit"]');
+  button.disabled = true;
+  try {
+    const result = await api("/api/admin/payments/" + encodeURIComponent(form.dataset.reconcilePayment) + "/reconcile", {
+      method: "POST",
+      body: JSON.stringify({ decision, mpesaReceiptNumber: receipt, note })
+    });
+    message("#payment-message", result.message, "success");
+    await Promise.all([refreshOverview(), loadPayments(), loadActivity()]);
+  } catch (error) {
+    message("#payment-message", error.message, "error");
     button.disabled = false;
   }
 });
