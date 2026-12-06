@@ -886,11 +886,11 @@ export async function connectToMongo(uri, settings = getSettings()) {
     database.collection("ballots").createIndex({ electionId: 1, submittedAt: 1 }),
     database.collection("categories").createIndex({ electionId: 1, categoryId: 1 }, { unique: true }),
     database.collection("adminEvents").createIndex({ electionId: 1, createdAt: -1 }),
-    database.collection("payments").createIndex({ electionId: 1, paymentId: 1 }, { unique: true }),
-    database.collection("payments").createIndex({ electionId: 1, checkoutRequestId: 1 }, { unique: true, sparse: true }),
-    database.collection("payments").createIndex({ electionId: 1, mpesaReceiptNumber: 1 }, { unique: true, sparse: true }),
+    database.collection("payments").createIndex({ paymentId: 1 }, { unique: true }),
+    database.collection("payments").createIndex({ checkoutRequestId: 1 }, { unique: true, sparse: true }),
+    database.collection("payments").createIndex({ mpesaReceiptNumber: 1 }, { unique: true, sparse: true }),
     database.collection("payments").createIndex({ electionId: 1, status: 1, createdAt: -1 }),
-    database.collection("votePurchases").createIndex({ electionId: 1, paymentId: 1 }, { unique: true }),
+    database.collection("votePurchases").createIndex({ paymentId: 1 }, { unique: true }),
     database.collection("votePurchases").createIndex({ electionId: 1, nomineeId: 1 })
   ]);
 
