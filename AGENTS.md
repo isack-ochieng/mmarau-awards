@@ -1,0 +1,516 @@
+# AGENTS.md — MMU Awards
+
+This file is the working product, design, engineering, security, and delivery brief for every AI coding agent working in this repository. Read it before changing code. Treat the existing implementation as the source of truth for current behaviour; treat this document as the direction for improving it.
+
+## 1. Product mission
+
+Build a polished, trustworthy, mobile-first awards and recognition experience for **Maasai Mara University (MMU)**. This is a campus awards ceremony, not a generic voting widget, dating product, social network, SaaS dashboard, or political election platform.
+
+The experience should make students, lecturers, staff, clubs, and campus communities feel that their contributions are being recognised in a meaningful university ceremony. It should look credible enough to be presented to university leadership and exciting enough that students want to participate.
+
+The public experience must support the full awards journey:
+
+1. Discover the awards and understand the categories.
+2. Submit a nomination when the nomination phase is open.
+3. See approved nominees when the voting phase is open.
+4. Cast a ballot using a valid, single-use campus ballot code.
+5. See published results only after the election phase is closed.
+
+Staff need a protected workflow to review and approve nominations and issue ballot codes for voters whose eligibility has been checked against an authorised university roster.
+
+**Product standard:** a real, production-oriented campus awards service. Do not call it a demo, toy, prototype, or sample product in user-facing copy. Do not pretend it has university SSO, official voter-roster integration, guaranteed anonymity, or institutional approval unless those capabilities and approvals are genuinely in place.
+
+## 2. How to work in this repository
+
+- Read this file, then inspect the exact files you intend to change. Do not assume the repository has a framework or architecture that is not present.
+- The deployment repository is `isack-ochieng/mmarau-awards`; the live Render service is `https://mmarau-awards.onrender.com`.
+- The deployment branch is currently `main`. Do not create, rename, switch, or merge branches unless the project owner explicitly asks or the execution environment requires a review branch. Never force-push.
+- Keep changes scoped, coherent, and reviewable. Avoid unrelated refactors while implementing the awards experience.
+- Do not overwrite working application files wholesale just to impose a preferred framework or coding style. Preserve working behaviour and improve it deliberately.
+- Before changing a data contract, environment variable, election phase, collection shape, or deployment command, inspect all callers and tests and explain the migration required.
+- Do not report a task as complete merely because files were edited. Run the relevant checks and report exactly what passed, failed, or could not be run.
+- Never expose credentials in commits, screenshots, logs, issue text, test fixtures, or responses. Never request production secrets in chat.
+- Do not make destructive database changes, clear production data, rotate production credentials, or change the live election phase without explicit authorisation from the project owner.
+
+## 3. Current implementation baseline
+
+The current repository is intentionally small and uses a single-service architecture:
+
+- **Runtime:** Node.js (package metadata requires Node.js 20 or newer).
+- **HTTP server:** Node's built-in `node:http` server in `server.js`. It is not Express.
+- **Database:** MongoDB Atlas using the official `mongodb` Node driver. The current code connects directly with `MongoClient`; it does not use Mongoose.
+- **Frontend:** static semantic HTML, CSS, and browser JavaScript. There is no React, Vue, Angular, Vite, Next.js, Tailwind, or frontend build step in the current package.
+- **Hosting:** one Render Web Service serves both the static frontend and the JSON API from the same origin.
+- **Tests:** Node's built-in test runner (`node:test`).
+- **No separate frontend deployment is required.** Keep the same-origin frontend/API model unless the owner explicitly approves an architectural change.
+
+### Important files
+
+| Path | Responsibility |
+| --- | --- |
+| `server.js` | HTTP server, API routes, election-phase rules, MongoDB connection, indexes, and static-file serving |
+| `public/index.html` | Page structure, content landmarks, forms, sections, navigation, and accessible labels |
+| `public/styles.css` | Design tokens, layout, responsive styling, interactions, and reduced-motion rules |
+| `public/app.js` | Fetching API state, rendering categories/nominees/results, phase-aware UI, and form interactions |
+| `public/favicon.svg` | Current favicon artwork |
+| `test/server.test.js` | API and server behaviour tests |
+| `README.md` | Setup, environment variables, election operation, and privacy notes |
+| `package.json` | Node version, scripts, and dependencies |
+
+The actual repository may evolve. Re-check the tree before assuming a path still exists.
+
+### Existing commands
+
+```sh
+npm install
+npm test
+npm start
+```
+
+There is currently no frontend build command. Do not add a fictitious build step to Render. The current Render commands are:
+
+- Build: `npm install`
+- Start: `npm start`
+
+Render supplies `PORT`; the server must continue listening on that port and binding to `0.0.0.0`.
+
+## 4. Maasai Mara University identity and colour direction
+
+The university's own publication explains the symbolism of its official emblem and colours. Use that as the primary source for the design direction:
+
+- Official MMU Magazine (Issue 2, January 2021): https://www.mmarau.ac.ke/wp-content/uploads/2021/09/Magazine2021V5.pdf
+- Official university website: https://www.mmarau.ac.ke/
+- The publication describes **Golden/Beige as the University's primary colour**.
+- It describes **Brick Red** as the surrounding community's preferred colour and a symbol of the University's link with its community.
+- It explains the **Mara River's blue** and the **green colour** as representing the University's relationship with environmental conservation.
+- The emblem also contains black, white, red, green, blue, and gold/beige details. Stars represent the aspirations and greatness of MMU graduates.
+
+### Design priority
+
+The visual identity must be unmistakably connected to Maasai Mara University:
+
+1. **Golden / beige — primary brand anchor.** Use for the visual identity, ceremonial highlights, award details, borders, medallion/trophy accents, and important emphasis.
+2. **Brick red — principal expressive accent.** Use with intention for strong calls to action, key highlights, stage-like panels, active states, and selected graphic fields.
+3. **Conservation green — supporting institutional colour.** Use for secondary surfaces, small indicators, positive states, and restrained natural references. Do not let green dominate the entire UI.
+4. **Mara River blue — supporting accent.** Use sparingly for informational details, links, and visual motifs where it makes sense.
+5. **Warm ivory / parchment, charcoal, and white — neutral foundation.** These make the palette feel mature, readable, and ceremonial.
+
+### Working CSS colour tokens
+
+The official publication states colour names and meanings, but it does not provide a formal digital HEX specification in the cited description. The following are **proposed implementation starting points**, not claims that MMU has formally approved these exact HEX values. If an official vector/logo asset or approved digital brand guide is available in the repository or supplied by the owner, sample and align the values to it.
+
+```css
+:root {
+  --mmu-gold: #C6A15B;
+  --mmu-gold-deep: #987331;
+  --mmu-beige: #E8D9B8;
+  --mmu-ivory: #F7F1E5;
+  --mmu-paper: #FFFCF6;
+  --mmu-brick: #A43A32;
+  --mmu-brick-deep: #792A26;
+  --mmu-green: #28563F;
+  --mmu-river: #367B98;
+  --mmu-charcoal: #211F1B;
+  --mmu-muted: #716B61;
+  --mmu-line: #E3D9C8;
+}
+```
+
+Use semantic CSS variables rather than scattering colour literals throughout stylesheets. If a colour is changed, update the token once and check contrast in every state.
+
+### Emblem and brand asset rules
+
+- Use the genuine university emblem only if a reliable, high-resolution official asset is already available or is supplied/approved by the owner.
+- Do not redraw, approximate, recolour, crop, stretch, rotate, or distort the university seal.
+- Do not invent a replacement seal, coat of arms, university certification mark, or official endorsement.
+- If the approved logo asset is not available, use a sophisticated typographic “MMU Awards” lockup and a clearly separate event identity. Do not create a fake official crest.
+- Preserve clear space around the emblem and provide meaningful alt text when it conveys information.
+- Do not use a third-party logo download as if it were an approved master file without checking its provenance.
+
+## 5. Creative direction: a real awards ceremony
+
+The existing page has a forest-green hero, a CSS trophy illustration, category tiles, forms, a voting panel, and a staff review area. It works as an initial functional shell, but the redesign should feel like a carefully art-directed university awards ceremony.
+
+### Target visual character
+
+Aim for:
+
+- Elegant, prestigious, celebratory, warm, confident, and distinctly Kenyan / Maasai Mara in its institutional connection.
+- A visual language inspired by a formal awards night: a stage, spotlight, award medallions, engraved details, ceremonial typography, editorial layouts, and nominee spotlights.
+- Strong art direction and composition rather than a collection of generic rounded cards.
+- A deliberate balance between rich dark surfaces and warm light surfaces. Use deep charcoal or restrained brick-red for dramatic sections, with warm ivory and gold for contrast.
+- A polished event identity that feels like it belongs to MMU, not a generic purchased awards template.
+
+### Avoid
+
+- The existing generic forest-green-led palette as the dominant identity.
+- Generic SaaS dashboards, startup landing-page patterns, excessive rounded cards, overused gradients, random glassmorphism, floating blobs, or a row of identical feature cards.
+- Excessive emoji, arbitrary icon combinations, meaningless counters, invented social proof, fake testimonials, or fabricated winner/nominee portraits.
+- Generic AI-generated marketing copy such as “revolutionising excellence” or “where greatness meets innovation.”
+- Random Maasai patterns, tribal motifs, beadwork, cultural symbols, or wildlife imagery used decoratively without context, provenance, or respect.
+- Unlicensed photography, remote image URLs that may break, or invented university branding.
+- Motion that delays content, distracts from forms, causes discomfort, or ignores reduced-motion settings.
+
+### Suggested experience structure
+
+The agent may improve the arrangement, but should consider this information architecture:
+
+1. **Ceremony masthead:** MMU Awards identity, edition/year only when confirmed, concise university attribution, clear navigation, and phase-aware primary action.
+2. **Ceremonial hero:** distinctive event title and strong editorial statement, a real visual focal point (approved university imagery, original graphic composition, trophy/medallion artwork, or a carefully designed CSS/SVG treatment), and an obvious next action.
+3. **Awards overview:** the eight approved categories presented with visual hierarchy and category-specific descriptions.
+4. **How it works:** concise explanation of nomination, review, nominee announcement, voting, and results.
+5. **Nomination experience:** focused and trustworthy form, clear consent requirement, useful validation, and confirmation/error feedback.
+6. **Nominee showcase:** approved nominees only; never expose pending submissions. Present nominees clearly and consistently when the election reaches the voting phase.
+7. **Voting experience:** readable ballot grouped by category, one nominee per category, one-time-code field, review/confirmation step, and explicit successful submission state.
+8. **Results experience:** hidden until the backend reports `closed`; results should be legible and celebratory without implying more verification than has happened.
+9. **Staff tools:** nomination review and code issuance remain protected. A visual redesign must not make staff-only operations public or leak secrets.
+10. **Trust and privacy:** explain eligibility, one-time codes, review, and limitations plainly. Avoid claiming guaranteed anonymity.
+
+This is a design guide, not a requirement to display every section simultaneously. Use phase-aware content so a user sees the action relevant to the current phase.
+
+## 6. Awards categories and content integrity
+
+The current backend defines eight category IDs and labels. Keep these identifiers stable because the frontend and stored nominations depend on them:
+
+| ID | Current display name |
+| --- | --- |
+| `influential` | Most Influential Student |
+| `lecturer` | Best Lecturer |
+| `popular` | Most Popular Student |
+| `leader` | Best Student Leader |
+| `club` | Best Club or Society |
+| `support` | Most Supportive Staff Member |
+| `sports` | Sports Personality of the Year |
+| `rising-star` | Rising Star |
+
+You may improve presentation and copy, but do not silently change IDs, remove a category, or invent additional official categories. Any category change must be treated as a product/data decision and checked against existing MongoDB records and the owner’s approval.
+
+Never invent:
+
+- Nominees, winners, vote counts, nomination dates, voting dates, event venue, programme/schedule, sponsors, judges, or university endorsements.
+- A countdown or “voting closes in…” message without a confirmed date/time source.
+- An attendance figure, total votes, total nominations, or participant count that has not been returned by the system or explicitly provided by the owner.
+
+If event details are not confirmed, omit them or mark them clearly as pending configuration. Avoid publishing placeholder text that looks like official information.
+
+## 7. Existing backend contract — preserve it
+
+The current API is same-origin and implemented in `server.js`. Keep these routes and response shapes working unless an intentional, tested backend change is approved.
+
+### `GET /api/state`
+
+Returns current election state:
+
+- `phase`: `draft`, `nominations`, `voting`, or `closed`.
+- `categories`: the configured awards categories.
+- `nominees`: approved nominees only.
+- `storageMode`: `mongodb` or `preview`.
+- `votingReady`: indicates whether required voting secrets/configuration are present.
+
+The UI should derive phase, nominee, and storage-mode presentation from this response. Do not hard-code “NOMINATIONS OPEN” while the backend says otherwise.
+
+### `POST /api/nominations`
+
+Expected JSON:
+
+```json
+{
+  "category": "influential",
+  "name": "Nominee full name",
+  "affiliation": "Campus role or group",
+  "reason": "Why the nominee deserves recognition",
+  "consent": true
+}
+```
+
+Rules enforced by the server:
+
+- Nominations are accepted only in the `nominations` phase.
+- Category must be one of the configured category IDs.
+- Consent must be explicitly `true`.
+- Name and affiliation are limited to 80 characters.
+- Reason is limited to 500 characters.
+- New nominations are stored as `pending` for staff review.
+
+The UI must explain consent, preserve browser form validation, show server errors accessibly, and never imply a nomination is approved immediately.
+
+### `GET /api/admin/nominations?status=pending`
+
+Requires `Authorization: Bearer <AWARDS_ADMIN_TOKEN>`. The supported status filters are `pending` and `approved`. The default is `pending`.
+
+### `POST /api/admin/nominations/:id/approve`
+
+Requires the same bearer-token authorisation. It changes a matching pending nomination to approved. Do not expose this action to unauthorised users.
+
+### `POST /api/admin/voter-tokens`
+
+Requires the same bearer-token authorisation. Expected JSON:
+
+```json
+{ "count": 10 }
+```
+
+The server accepts an integer from 1 to 100 and returns the newly generated single-use codes. Codes are shown once. The interface must make secure copying/distribution instructions unmistakable and must never publish codes or write them to analytics/logs.
+
+### `POST /api/votes`
+
+Expected JSON:
+
+```json
+{
+  "token": "single-use-campus-code",
+  "choices": [
+    { "category": "influential", "nomineeId": "approved-nominee-id" }
+  ]
+}
+```
+
+Rules enforced by the server:
+
+- Voting is accepted only in the `voting` phase.
+- A valid admin token and a voter hash secret of at least 32 characters are required for MongoDB-backed voting.
+- The ballot code must be valid, issued, and unused.
+- Each choice must reference an approved nominee in the matching category.
+- A ballot can contain at most one nominee per category.
+- MongoDB transaction handling atomically redeems the voter code and stores the ballot.
+- A voter code cannot be reused.
+
+The UI must show a final review/confirmation before submission, prevent accidental repeat submissions in the UI, and still rely on the backend for enforcement. Never rely on front-end disabling as a security control.
+
+### `GET /api/results`
+
+Results are available only when `phase === "closed"`. The UI must not request, reveal, cache, or imply access to results before the server permits it.
+
+### Error handling
+
+- Preserve meaningful server error messages without exposing internal stack traces.
+- Show loading, empty, success, and failure states for all asynchronous operations.
+- Prevent duplicate form submissions while a request is in progress.
+- Do not silently swallow a failed request or render fabricated fallback data as real data.
+- Escape user-submitted strings before inserting them into HTML. Prefer safe DOM APIs where practical. Do not weaken the existing `escapeHtml` protections.
+
+## 8. MongoDB data and election integrity
+
+The current server uses the MongoDB collections below:
+
+- `nominations`: nomination fields, `electionId`, approval status, and timestamps.
+- `voterTokens`: keyed token hash, election ID, issue timestamp, and redemption timestamp.
+- `ballots`: election ID, selected nominee/category pairs, and submission timestamp.
+
+The server creates indexes for nomination lookup, unique voter-token hashes per election, and ballot election lookup. It uses MongoDB sessions and transactions when recording a vote.
+
+Rules:
+
+- Preserve election scoping. Every nomination, voter token, and ballot operation must use the configured `electionId`.
+- Never store the plaintext voter code in MongoDB.
+- Never place a voter identity or the plaintext code inside the ballot document.
+- Never add a shared voter identifier to ballot choices without an explicit privacy/security review.
+- Do not remove transactions, uniqueness constraints, or phase checks to make a demo pass.
+- Do not reset, truncate, drop, or migrate live collections without a verified migration plan and explicit owner approval.
+- Do not add fake database records to make the public site appear populated.
+- If new collections or indexes are required, document their purpose, uniqueness rules, rollout order, and rollback strategy.
+
+MongoDB Atlas is the persistent production data store. The in-memory preview store is for local preview/testing only; it is not suitable for an actual election.
+
+## 9. Environment variables and Render deployment
+
+The current application reads these exact variables through `process.env`:
+
+| Variable | Purpose |
+| --- | --- |
+| `MONGODB_URI` | Complete MongoDB Atlas connection URI |
+| `MONGODB_DATABASE` | Database name; defaults to `mmu_awards` |
+| `AWARDS_ELECTION_ID` | Election namespace; defaults to `mmu-awards-2026` |
+| `AWARDS_PHASE` | `draft`, `nominations`, `voting`, or `closed` |
+| `VOTER_HASH_SECRET` | Random HMAC secret; minimum 32 characters for Mongo-backed voting |
+| `AWARDS_ADMIN_TOKEN` | Secret bearer token used by staff operations |
+| `PORT` | Port supplied by Render |
+
+Operational rules:
+
+- Put production values in Render **Environment Variables**, not Git.
+- Do not commit `.env`, secret files, database credentials, generated secrets, ballot codes, or access tokens.
+- Do not print `process.env`, the full MongoDB URI, or secret values to logs.
+- Keep `MONGODB_URI` as a URI beginning with `mongodb://` or `mongodb+srv://`. Do not add the variable name, quotation marks, Markdown fences, or a leading space to its value.
+- URL-encode special characters in the MongoDB username/password component of the URI.
+- Preserve Render's existing service, repository connection, start command, and working database connection while doing frontend work.
+- Do not introduce Cloudflare, another host, another database, or a separate frontend deployment unless the owner approves the change.
+- Do not change the live election phase as part of styling work.
+- If changing configuration is necessary, state exactly which Render variable changes and why. Never ask the owner to paste production secret values into chat.
+
+For local development, use a local `.env` only if a dotenv loader is intentionally added and documented. The current `server.js` does not load `.env` by itself. Do not add a dependency merely to support an unnecessary local workflow.
+
+## 10. Security, privacy, and abuse resistance
+
+This is a campus awards process that handles personal information and ballot records. Build privacy and security into the UI and do not make stronger promises than the implementation supports.
+
+- Do not describe the system as anonymous or guarantee anonymity. The current implementation separates token-redemption records and ballot choices, but operational timing, logs, database access, token distribution, and secret compromise can still create correlation risks.
+- Do not claim verified voter eligibility is automated. Eligibility depends on the awards team checking an authorised roster and securely issuing codes.
+- Do not call the current admin-token mechanism institutional SSO or role-based identity management. It is a bearer-token staff gate.
+- Never place `AWARDS_ADMIN_TOKEN` or `VOTER_HASH_SECRET` in client-side JavaScript, HTML, CSS, public configuration, URLs, or browser storage.
+- Send the admin token only in the `Authorization` header over HTTPS. Do not echo it in the UI or logs.
+- Never expose pending nominations, staff review actions, voter codes, or private configuration in public endpoints.
+- Continue escaping nomination content and validating it on the server. Frontend validation improves usability but does not replace server validation.
+- Do not add third-party analytics, trackers, advertising SDKs, or external script dependencies without explicit approval and a privacy review.
+- Avoid sending names, nomination reasons, ballot choices, voter codes, or secret values to third-party services.
+- Do not create public nominee profile pages with contact details or sensitive personal information.
+- Provide clear consent and privacy explanations at the point of collection.
+- Before a real campus election, the owner/university must confirm eligibility rules, code distribution, a privacy notice and lawful basis, retention/deletion, access control, backup/recovery, result review/certification, election dates, and tie rules. Consider review by the university's data-protection lead and an appropriate DPIA.
+
+If a security feature is missing, report it as a release blocker or known limitation. Do not hide the limitation behind reassuring copy.
+
+## 11. Frontend engineering and accessibility standards
+
+### Responsive design
+
+Design mobile-first. The experience must work at minimum on:
+
+- 320px narrow phones.
+- 360–390px common Android phones.
+- 430px large phones.
+- 768px tablets.
+- 1024px small laptops.
+- 1280px and wider desktop screens.
+
+Requirements:
+
+- No horizontal overflow at any supported viewport.
+- Navigation must work with touch and keyboard.
+- Forms must be readable and operable without zooming.
+- Buttons and touch targets should be comfortably usable on phones.
+- Category grids must reflow into readable layouts rather than shrinking text to fit.
+- The voting ballot must remain clear and easy to operate on small screens.
+- Test long names, long category labels, validation messages, and empty states.
+
+### Accessibility
+
+Target WCAG 2.2 AA:
+
+- Semantic landmarks, logical heading order, accessible names, and associated labels.
+- Keyboard access for all actions; visible focus states.
+- Correct `aria-live` or status messaging for async results without excessive announcements.
+- Sufficient colour contrast for normal and large text and all interactive states.
+- Never communicate phase/status by colour alone.
+- Respect `prefers-reduced-motion`.
+- Use native form semantics and meaningful validation.
+- Do not remove skip links or focus styles.
+- Do not use colour combinations that make text difficult to read simply because they match the brand.
+
+### Performance and maintainability
+
+- Keep the page lightweight and fast on ordinary mobile data and mid-range Android devices.
+- Prefer CSS and local assets over large animation libraries.
+- Avoid unnecessary npm dependencies, heavy icon packs, video backgrounds, and large images.
+- Optimise image dimensions and formats; lazy-load below-the-fold imagery where appropriate.
+- Do not introduce a complex frontend framework solely for visual styling.
+- Keep CSS organised into tokens, base styles, components/sections, responsive rules, and motion/accessibility rules.
+- Keep browser JavaScript understandable and modular; do not turn the single app script into an unmaintainable block.
+- Avoid inline styles and duplicated magic values when reusable classes/tokens will do.
+
+## 12. Testing requirements
+
+Run `npm test` after any meaningful frontend or backend change. Existing tests cover nomination review, one-time-code issuance/redemption, election scoping, phase restrictions, result visibility, page delivery, and security headers.
+
+For UI changes, also verify:
+
+- The page loads without JavaScript console errors.
+- The page obtains `/api/state` successfully.
+- Phase-specific content is correct for all four phases.
+- Category names and IDs remain aligned with the backend.
+- Pending nominations never appear in the public nominee list.
+- Nomination form validation and consent work.
+- Staff review requests include the bearer token in the request header, not in a URL.
+- Approval updates the public state correctly.
+- Ballots enforce one choice per category and use approved nominee IDs.
+- A reused or invalid ballot code is rejected.
+- Results remain inaccessible until the phase is closed.
+- The preview banner appears only when `storageMode === "preview"`.
+- Mobile navigation, forms, ballot, and staff tools remain usable.
+- Reduced-motion and keyboard navigation work.
+
+If browser automation or a real browser is unavailable, say so and provide the exact manual checks not completed. Do not claim visual/browser QA based only on reading CSS.
+
+Never run tests against production in a way that creates real nominations, redeems real voter codes, submits live ballots, changes a real phase, or modifies real university data. Use isolated test settings/data.
+
+## 13. Scrum delivery approach
+
+Work in small, demonstrable increments. The product owner expects focused progress and a working result, not a large unexplained rewrite.
+
+### Work sequence
+
+**Sprint 0 — Baseline and safety**
+
+- Inspect the current branch and working tree.
+- Run the existing test suite.
+- Confirm Render still serves the app and MongoDB remains connected.
+- Capture the current route/API and UI behaviour before redesign.
+- List known gaps and blockers without changing live election state.
+
+**Sprint 1 — Ceremony visual system**
+
+- Establish the university palette as CSS tokens.
+- Establish typography, spacing, layout, buttons, fields, focus states, and reusable visual patterns.
+- Replace generic green-first styling with the MMU gold/beige and brick-red-led identity, with green and Mara blue as supporting colours.
+- Create a distinctive ceremony hero and polished public masthead.
+- Verify contrast and responsive behaviour before expanding the redesign.
+
+**Sprint 2 — End-to-end public journey**
+
+- Refine award-category discovery.
+- Improve phase-aware nomination form and feedback.
+- Improve nominee presentation and voting ballot.
+- Improve final confirmation, successful submission, and closed-results presentation.
+- Preserve the existing API and backend rules.
+
+**Sprint 3 — Staff operations and release hardening**
+
+- Refine the staff review and ballot-code issuance experience.
+- Verify protected staff operations.
+- Re-run tests and manual end-to-end checks.
+- Review privacy language, keyboard use, contrast, responsive behaviour, and production configuration.
+- Present a concise release checklist and any remaining blockers.
+
+The owner may reorder or combine work based on time. Do not skip baseline checks or security-critical verification just to claim the sprint is complete.
+
+### Definition of done for each increment
+
+A work item is complete only when:
+
+1. The requested behaviour/design is implemented in the actual repository.
+2. Existing backend contracts and election controls are preserved or intentionally migrated with tests.
+3. `npm test` passes, or a specific failure is reported with its cause.
+4. Relevant viewports and interaction states have been checked.
+5. No credentials, generated ballot codes, or private voter data were introduced into source control.
+6. The change is committed to the intended branch using a descriptive message, subject to the owner's repository workflow.
+7. The report explains what changed, what was tested, what remains, and whether Render auto-deployed the commit.
+
+## 14. Production-readiness gates
+
+A successful Render deployment proves the service started; it does not by itself prove the whole election workflow is safe or production-ready.
+
+Before opening a real nomination or voting period, verify at least:
+
+- Render logs show the server started in **MongoDB mode**, not preview mode.
+- `GET /api/state` reports `storageMode: "mongodb"`.
+- MongoDB Atlas network access and database user permissions are appropriately restricted.
+- Production secrets are present, strong, independent, and absent from Git.
+- Staff can access review operations without exposing the bearer token.
+- Nomination creation, pending review, approval, and public nominee visibility work end to end.
+- Ballot codes can be generated by authorised staff, distributed safely, redeemed once, and rejected on reuse.
+- Vote submission is transactionally persisted and survives a server restart.
+- Results are withheld until the phase is closed.
+- Database backups/recovery, retention/deletion, incident contacts, and data-protection arrangements are understood.
+- Election dates, eligibility rules, tie rules, and result certification have been confirmed by the responsible university stakeholders.
+
+If any gate is not verified, state it plainly. Do not say “production-ready” just because the page renders or a deployment is green.
+
+## 15. How to report work
+
+At the end of each task, report in this order:
+
+1. **Changed:** the real files and behaviours changed.
+2. **Verified:** exact commands/tests run and their result.
+3. **Deployment:** whether a commit was pushed and whether Render deployed it; do not assume auto-deploy succeeded.
+4. **Outstanding:** concrete defects, missing decisions, or release blockers.
+
+Be direct. Do not bury failures, overstate verification, invent progress, or claim that an external service was configured unless it was actually inspected and changed.
