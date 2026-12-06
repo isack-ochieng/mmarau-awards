@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createApp, normaliseKenyanPhone } from "../server.js";
+import { createApp, darajaTimestamp, normaliseKenyanPhone } from "../server.js";
 
 async function withServer(settings, run) {
   const server = createApp({ settings });
@@ -31,6 +31,10 @@ const defaultSettings = () => ({
   voterHashSecret: "a-test-only-secret-with-more-than-32-characters",
   adminToken: "review-test-token",
   publicBaseUrl: "https://mmarau-awards.onrender.com"
+});
+
+test("Daraja STK timestamps use the Africa/Nairobi timezone", () => {
+  assert.equal(darajaTimestamp(new Date("2026-12-06T12:00:00.000Z")), "20261206150000");
 });
 
 test("Kenyan M-PESA phone numbers are normalised and invalid numbers are rejected", () => {
