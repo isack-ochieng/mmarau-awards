@@ -235,6 +235,20 @@ $("#nominee-grid").addEventListener("click", async (event) => {
   }
 });
 
+function preselectSharedNominee() {
+  const nomineeId = new URLSearchParams(window.location.search).get("nominee");
+  if (!nomineeId || appState?.phase !== "voting") return;
+  const inputs = [...$("#ballot-categories").querySelectorAll('input[type="radio"]')];
+  const selected = inputs.find((input) => input.value === nomineeId);
+  if (selected) {
+    selected.checked = true;
+    selected.closest(".ballot-option")?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      block: "nearest"
+    });
+  }
+}
+
 function applyPhase() {
   const copy = phaseCopy[appState.phase] || phaseCopy.draft;
   $("#phase-label").textContent = copy.label;
@@ -251,6 +265,7 @@ function applyPhase() {
   renderNomination();
   renderNominees();
   renderBallot();
+  preselectSharedNominee();
 }
 
 async function refreshState() {
