@@ -37,7 +37,7 @@ export function getSettings(env = process.env) {
     databaseName: env.MONGODB_DATABASE || electionDefaults.databaseName || "mmu_awards",
     voterHashSecret: env.VOTER_HASH_SECRET || "",
     adminToken: env.AWARDS_ADMIN_TOKEN || "",
-    publicBaseUrl: (env.PUBLIC_BASE_URL || "https://mmarau-awards.onrender.com").replace(/\\/+$/, "")
+    publicBaseUrl: (env.PUBLIC_BASE_URL || "https://mmarau-awards.onrender.com").replace(/\/+$/, "")
   };
 }
 
