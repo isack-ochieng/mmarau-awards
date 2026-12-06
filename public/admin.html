@@ -69,7 +69,7 @@
         <a href="#overview-section">Overview</a>
         <a href="#phase-section">Election phase</a>
         <a href="#nominations-section">Nominations</a>
-        <a href="#codes-section">Ballot codes</a>
+        <a href="#payments-section">M-PESA payments</a>
         <a href="#activity-section">Activity</a>
       </nav>
 
@@ -149,35 +149,38 @@
           </div>
         </section>
 
-        <section id="codes-section" class="panel codes-panel" aria-labelledby="codes-title">
+        <section id="payments-section" class="panel payments-panel" aria-labelledby="payments-title">
           <div class="panel-heading">
-            <div><span class="admin-kicker">03 / BALLOT OPERATIONS</span><h3 id="codes-title">Issue campus codes</h3></div>
-            <span class="panel-index" aria-hidden="true">03</span>
+            <div><span class="admin-kicker">03 / M-PESA OPERATIONS</span><h3 id="payments-title">Paid vote transactions</h3></div>
+            <button id="refresh-payments" class="small-refresh" type="button">Refresh payments ↻</button>
           </div>
-          <p class="panel-description">Generate random, single-use ballot codes only after each voter's eligibility has been checked against an authorised university roster.</p>
-          <form id="code-form">
-            <label for="code-count">Number of codes
-              <input id="code-count" name="count" type="number" min="1" max="100" value="10" inputmode="numeric" required>
+          <p class="panel-description">Only verified Daraja callbacks add votes. Pending prompts, failed payments and mismatched callbacks remain separate from paid vote totals.</p>
+          <div class="payment-summary-grid">
+            <div><span>Pending</span><strong id="stat-pending-payments">—</strong></div>
+            <div><span>Confirmed payments</span><strong id="stat-paid-payments">—</strong></div>
+            <div><span>Votes sold</span><strong id="stat-paid-votes">—</strong></div>
+            <div><span>Confirmed revenue</span><strong id="stat-revenue">—</strong></div>
+            <div><span>Needs review</span><strong id="stat-review-payments">—</strong></div>
+          </div>
+          <div class="payments-toolbar">
+            <label for="payment-filter">Transaction status
+              <select id="payment-filter">
+                <option value="all">All transactions</option>
+                <option value="pending">Pending</option>
+                <option value="paid">Paid / confirmed</option>
+                <option value="failed">Failed</option>
+                <option value="review">Needs review</option>
+              </select>
             </label>
-            <button class="admin-button admin-button-brick" type="submit"><span>Generate codes</span><span aria-hidden="true">↗</span></button>
-          </form>
-          <p id="code-message" class="admin-message" role="status" aria-live="polite"></p>
-          <div id="code-output-panel" class="code-output-panel" hidden>
-            <div class="code-output-head">
-              <div><strong>New ballot codes</strong><small>Plaintext is visible only once.</small></div>
-              <button id="copy-codes" class="small-refresh" type="button">Copy all</button>
-            </div>
-            <textarea id="code-output" rows="8" readonly spellcheck="false" aria-label="Newly generated one-time ballot codes"></textarea>
-            <button id="clear-codes" type="button" class="text-button">Clear codes from this screen</button>
+            <span id="payments-count" class="section-note">Sign in to load transactions</span>
+          </div>
+          <p id="payment-message" class="admin-message" role="status" aria-live="polite"></p>
+          <div id="payment-list" class="payment-list" aria-live="polite">
+            <p class="queue-empty">Sign in to load M-PESA transactions.</p>
           </div>
           <div class="phase-warning">
-            <b>Protect the codes</b>
-            <span>Never publish codes or send them through a public channel. MongoDB stores keyed hashes, not the plaintext values.</span>
-          </div>
-          <div class="code-stats">
-            <div><strong id="stat-issued">—</strong><span>Codes issued</span></div>
-            <div><strong id="stat-redeemed">—</strong><span>Codes redeemed</span></div>
-            <div><strong id="stat-rejected">—</strong><span>Nominations declined</span></div>
+            <b>Reconciliation rule</b>
+            <span>Do not manually credit votes from a phone screenshot or STK initiation response. Match the Daraja callback, exact amount, phone and unique M-PESA receipt before resolving any payment that needs review.</span>
           </div>
         </section>
       </div>
