@@ -259,6 +259,7 @@ test("approved nominee profiles expose consented images and social metadata only
     assert.match(html, /WhatsApp/);
     assert.match(html, /Facebook/);
     assert.match(html, /LinkedIn/);
+    assert.ok(html.includes('href="/?nominee=' + id + '#vote"'));
 
     const image = await fetch(base + "/media/nominees/" + id);
     assert.equal(image.status, 200);
