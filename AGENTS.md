@@ -16,7 +16,7 @@ The public experience must support the full awards journey:
 4. Cast a ballot using a valid, single-use campus ballot code.
 5. See published results only after the election phase is closed.
 
-Staff need a protected workflow to review and approve nominations and issue ballot codes for voters whose eligibility has been checked against an authorised university roster.
+Staff need a protected workflow to review and approve nominations and issue ballot codes for voters whose eligibility has been checked against an authorised university roster. The protected staff workspace also provides a recent staff activity feed and responsive mobile controls.
 
 **Product standard:** a real, production-oriented campus awards service. Do not call it a demo, toy, prototype, or sample product in user-facing copy. Do not pretend it has university SSO, official voter-roster integration, guaranteed anonymity, or institutional approval unless those capabilities and approvals are genuinely in place.
 
