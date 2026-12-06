@@ -198,6 +198,8 @@ function describeActivity(event) {
   }
   if (event.type === "mpesa_payment_failed") return "The STK request did not complete; no votes were credited.";
   if (event.type === "mpesa_payment_review") return "The callback details did not match the order and require reconciliation. No votes were credited.";
+  if (event.type === "mpesa_payment_manually_confirmed") return "Staff verified the M-PESA record and credited " + (event.quantity || 0) + " votes (KSh " + Number(event.amountKes || 0).toLocaleString("en-KE") + ").";
+  if (event.type === "mpesa_payment_manually_declined") return "Staff checked the M-PESA record and confirmed that no payment was received; no votes were credited.";
   return activityLabels[event.type] || "Staff operation recorded.";
 }
 
@@ -230,7 +232,7 @@ async function loadPayments() {
         '<div class="payment-record-details"><span><small>Votes</small><strong>' + Number(payment.quantity || 0) + '</strong></span>' +
         '<span><small>Amount</small><strong>KSh ' + Number(payment.amountKes || 0).toLocaleString("en-KE") + '</strong></span>' +
         '<span><small>Payer</small><strong>' + escapeHtml(payment.phoneNumber || "—") + '</strong></span></div>' +
-        (payment.accountReference ? '<p class="payment-receipt">Account reference <b>' + escapeHtml(payment.accountReference) + '</b></p>' : '') +
+        (payment.accountReference ? '<p class="payment-receipt">M-PESA account reference <b>' + escapeHtml(payment.accountReference) + '</b></p>' : '') +
         (payment.mpesaReceiptNumber ? '<p class="payment-receipt">M-PESA receipt <b>' + escapeHtml(payment.mpesaReceiptNumber) + '</b></p>' : '') +
         (payment.resultDescription && payment.status !== "paid" ? '<p class="payment-result-description">' + escapeHtml(payment.resultDescription) + '</p>' : '') +
         (payment.status === "review" ? '<details class="payment-reconcile"><summary>Reconcile after checking M-PESA records</summary>' +
