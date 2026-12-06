@@ -115,7 +115,7 @@ function darajaTimestamp(date = new Date()) {
 
 function darajaReady(settings) {
   return Boolean(settings.mpesaConsumerKey && settings.mpesaConsumerSecret &&
-    settings.mpesaShortcode && settings.mpesaPasskey && settings.mpesaCallbackSecret.length >= 32);
+    settings.mpesaShortcode && settings.mpesaPasskey && String(settings.mpesaCallbackSecret || "").length >= 32);
 }
 
   if (!token) return false;
@@ -283,7 +283,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       PhoneNumber: phoneNumber,
       CallBackURL: callbackUrl,
       AccountReference: "MMUA" + paymentId.replace(/-/g, "").slice(0, 8).toUpperCase(),
-      TransactionDesc: "MMU Awards " + quantity + " vote" + (quantity === 1 ? "" : "s")
+      TransactionDesc: "MMU Awards"
     };
     const accessToken = await getMpesaAccessToken();
     const response = await fetch(base + "/mpesa/stkpush/v1/processrequest", {
@@ -554,7 +554,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
     const callbackMatch = pathname.match(new RegExp("^/api/payments/mpesa/callback/([^/]+)$"));
     if (request.method === "POST" && callbackMatch) {
       const supplied = Buffer.from(decodeURIComponent(callbackMatch[1]));
-      const expected = Buffer.from(settings.mpesaCallbackSecret);
+      const expected = Buffer.from(settings.mpesaCallbackSecret || "");
       if (!expected.length || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
         return sendJson(response, 404, { error: "Not found." });
       }
