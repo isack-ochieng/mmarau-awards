@@ -107,7 +107,7 @@ function parseProfileImage(value) {
   if (typeof value !== "string" || value.length > Math.ceil(maxProfileImageBytes * 4 / 3) + 128) {
     throw Object.assign(new Error("The profile photo must be 900 KB or smaller."), { status: 400 });
   }
-  const match = value.match(/^data:(image\\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/i);
+  const match = value.match(new RegExp("^data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$", "i"));
   if (!match) throw Object.assign(new Error("Upload a JPEG, PNG or WebP profile photo."), { status: 400 });
   const contentType = match[1].toLowerCase();
   const encoded = match[2];
@@ -264,7 +264,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
   }
 
   async function serveNomineeImage(response, id, method = "GET") {
-    if (!/^([a-f\\d]{24}|[a-f\\d-]{36})$/i.test(id)) {
+    if (!/^([a-f0-9]{24}|[a-f0-9-]{36})$/i.test(id)) {
       response.writeHead(404, { "cache-control": "no-store" });
       return response.end("Not found");
     }
@@ -285,7 +285,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
   }
 
   async function serveNomineePage(response, id, method = "GET") {
-    if (!/^([a-f\\d]{24}|[a-f\\d-]{36})$/i.test(id)) {
+    if (!/^([a-f0-9]{24}|[a-f0-9-]{36})$/i.test(id)) {
       response.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
       return response.end("Nominee not found");
     }
@@ -582,8 +582,8 @@ export function createApp({ database = null, mongoClient = null, settings = getS
     applySecurityHeaders(response);
     try {
       const url = new URL(request.url, "http://localhost");
-      const nomineePageMatch = url.pathname.match(/^\\/nominee\\/([^/]+)\\/?$/);
-      const nomineeImageMatch = url.pathname.match(/^\\/media\\/nominees\\/([^/]+)\\/?$/);
+      const nomineePageMatch = url.pathname.match(new RegExp("^/nominee/([^/]+)/?$"));
+      const nomineeImageMatch = url.pathname.match(new RegExp("^/media/nominees/([^/]+)/?$"));
       if (url.pathname.startsWith("/api/")) await handleApi(request, response, url);
       else if ((request.method === "GET" || request.method === "HEAD") && nomineePageMatch) {
         await serveNomineePage(response, decodeURIComponent(nomineePageMatch[1]), request.method);
