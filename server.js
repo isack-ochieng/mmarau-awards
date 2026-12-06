@@ -621,6 +621,18 @@ export function createApp({ database = null, mongoClient = null, settings = getS
         return sendJson(response, 400, { error: "Choose between 1 and " + maxVotesPerPurchase + " votes per payment." });
       }
       const phoneNumber = normaliseKenyanPhone(body.phoneNumber);
+      const activePayment = await database.collection("payments").findOne({
+        electionId: settings.electionId,
+        phoneNumber,
+        status: { $in: ["initiating", "pending", "review"] }
+      });
+      if (activePayment) {
+        return sendJson(response, 409, {
+          error: activePayment.status === "review"
+            ? "This M-PESA number has a purchase awaiting staff reconciliation. Do not start another payment until it has been resolved."
+            : "This M-PESA number already has a payment awaiting confirmation. Complete or check that payment before starting another."
+        });
+      }
       const amountKes = quantity * votePriceKes;
       const paymentId = randomUUID();
       const accountReference = "MMUA" + paymentId.replace(/-/g, "").slice(0, 8).toUpperCase();
@@ -805,6 +817,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
       const paymentId = reconcilePaymentMatch[1];
       const decision = String(body.decision || "").toLowerCase();
       const note = requireText(body.note, "Reconciliation note", 500);
+      if (note.length < 20) return sendJson(response, 400, { error: "Add a meaningful reconciliation note of at least 20 characters." });
       if (!["paid", "failed"].includes(decision)) return sendJson(response, 400, { error: "Choose confirm paid or mark not paid." });
       const payment = await database.collection("payments").findOne({
         electionId: settings.electionId,
@@ -1060,6 +1073,7 @@ export async function connectToMongo(uri, settings = getSettings()) {
     database.collection("payments").createIndex({ checkoutRequestId: 1 }, { unique: true, sparse: true }),
     database.collection("payments").createIndex({ mpesaReceiptNumber: 1 }, { unique: true, sparse: true }),
     database.collection("payments").createIndex({ electionId: 1, status: 1, createdAt: -1 }),
+    database.collection("payments").createIndex({ electionId: 1, phoneNumber: 1, status: 1, createdAt: -1 }),
     database.collection("votePurchases").createIndex({ paymentId: 1 }, { unique: true }),
     database.collection("votePurchases").createIndex({ electionId: 1, nomineeId: 1 })
   ]);
