@@ -41,6 +41,14 @@ Set these in Render → Environment → Environment Variables:
 | `AWARDS_PHASE` | Initial phase for a newly created election: `draft`, `nominations`, `voting`, or `closed` |
 | `VOTER_HASH_SECRET` | Random secret of at least 32 characters; required for Mongo-backed voting |
 | `AWARDS_ADMIN_TOKEN` | Separate long random bearer token for staff workspace access |
+| `MPESA_ENVIRONMENT` | `production` for live Daraja or `sandbox` for test credentials |
+| `MPESA_CONSUMER_KEY` | Daraja app consumer key |
+| `MPESA_CONSUMER_SECRET` | Daraja app consumer secret |
+| `MPESA_SHORTCODE` | PayBill shortcode or Buy Goods till configured for STK Push |
+| `MPESA_PASSKEY` | Lipa na M-PESA Online passkey for that shortcode |
+| `MPESA_TRANSACTION_TYPE` | `CustomerPayBillOnline` or `CustomerBuyGoodsOnline` |
+| `MPESA_CALLBACK_SECRET` | Random URL-safe secret, at least 32 characters, used to protect the callback route |
+| `PUBLIC_BASE_URL` | Optional public HTTPS origin; defaults to `https://mmarau-awards.onrender.com`
 
 Never commit credentials, `.env` files, ballot codes, or secret values. Do not upload the production `.env` as a substitute for Render environment variables.
 
@@ -54,7 +62,7 @@ The server creates the required indexes and seeds the configured election/catego
 npm run seed:db
 ```
 
-The seed command requires `MONGODB_URI`. It creates the configured category documents, creates indexes, and inserts the election record only when it does not already exist. It does not delete nominations, ballot codes, or ballots. If an election already exists, its current phase is preserved.
+The seed command requires `MONGODB_URI`. It creates/updates the configured category documents, creates indexes, and inserts the election record only when it does not already exist. It does not delete nominations, payments, purchases, ballots, or older voter-code records. If an election already exists, its current phase is preserved.
 
 | Collection | Purpose |
 | --- | --- |
@@ -65,7 +73,7 @@ The seed command requires `MONGODB_URI`. It creates the configured category docu
 | `ballots` | Submitted category/nominee selections, stored separately from voter-code records |
 | `adminEvents` | Administrative phase/review/code-issuance events |
 
-The JSON source files in `data/` are version-controlled configuration, not exports of live participant data. The category list currently contains 11 configured categories, including Fashionista of the Year, Content Creator of the Year and Most Impactful Club.
+The JSON source files in `data/` are version-controlled configuration, not exports of live participant data. The category list currently contains 13 configured categories, including Fashionista of the Year, Content Creator of the Year, Most Impactful Club, Student Innovator of the Year and Student Entrepreneur of the Year.
 
 Nominations may include an optional JPEG, PNG or WebP profile photo. The browser optimises it to a maximum of 900 KB before upload. Photo publication requires a separate consent confirmation. Approved nominees receive a shareable `/nominee/:id` page with Open Graph/Twitter metadata, nominee photo (or the university emblem fallback), and WhatsApp, Facebook, X, LinkedIn and native-device sharing options. Instagram and TikTok availability depends on the device's native share targets; neither is treated as a guaranteed web URL composer.
 
@@ -76,7 +84,7 @@ Nominations may include an optional JPEG, PNG or WebP profile photo. The browser
 - `GET /api/health` — database health check; returns 200 only when MongoDB is connected
 - `GET /api/state` — current phase, categories, approved nominees when voting/closed, storage mode, voting readiness
 - `POST /api/nominations` — create a pending nomination
-- `POST /api/votes` — atomically redeem a one-time code and store the ballot
+- `GET /api/payments/config` — KSh 10 price, quantity limit and checkout availability\n- `POST /api/payments/mpesa/stkpush` — initiate a pending STK Push for one approved nominee\n- `GET /api/payments/:paymentId` — read the status of an unguessable payment reference\n- `POST /api/payments/mpesa/callback/:secret` — Daraja callback; secret path and payment details are validated
 - `GET /api/results` — published only after the election is closed
 - `GET /nominee/:id` — public, shareable profile for an approved nominee during voting/closed phases; serves social preview metadata
 - `GET /media/nominees/:id` — serves an approved nominee's consented profile image
@@ -88,10 +96,40 @@ Staff endpoints require `Authorization: Bearer <AWARDS_ADMIN_TOKEN>`:
 - `GET /api/admin/nominations?status=pending|approved|rejected`
 - `POST /api/admin/nominations/:id/approve`
 - `POST /api/admin/nominations/:id/reject`
-- `POST /api/admin/voter-tokens` with `{"count": 10}`
+- `GET /api/admin/payments?status=all|pending|paid|failed|review`
 - `POST /api/admin/phase` with `{"phase":"nominations"}`
 
-## Paid voting direction (not yet enabled)\n\nThe proposed price is KSh 10 per vote. Paid voting must not be enabled until a payment provider is selected and its live credentials, callback URL, settlement/reconciliation rules and refund policy are configured. A payment initiation response is not proof of payment; only a server-verified provider confirmation may create votes. The existing one-time-code ballot workflow is still the active implementation until the paid-voting migration is completed and tested.\n\n## Election operation
+## Paid voting with M-PESA Daraja
+
+Voting is priced at **KSh 10 per vote**. A voter chooses one approved nominee in a category, chooses a quantity from 1 to 100 for a single payment, and enters the Kenyan M-PESA number that should receive the STK Push. Multiple purchases are allowed; each purchase is tied to one nominee.
+
+The server calculates the amount as `quantity × 10`; it does not trust an amount supplied by the browser. It creates a pending payment record, obtains a Daraja OAuth token, and sends an STK Push request. The public UI polls the payment reference for its final state.
+
+The callback URL is generated from `PUBLIC_BASE_URL` and `MPESA_CALLBACK_SECRET`:
+
+```text
+https://mmarau-awards.onrender.com/api/payments/mpesa/callback/<MPESA_CALLBACK_SECRET>
+```
+
+No callback URL registration step is required by this application: the URL is included in each STK Push request. It must be publicly reachable over HTTPS.
+
+**A successful STK Push initiation is not a successful payment.** The application credits votes only after a Daraja callback indicates success and the callback's checkout request ID, amount, payer phone number and M-PESA receipt match the pending payment. Payment status update, vote-purchase insertion and audit event are committed in one MongoDB transaction. Duplicate callbacks do not credit the same purchase twice. Failed or mismatched callbacks never add votes; mismatches enter `review`.
+
+The existing `/api/votes` and `/api/admin/voter-tokens` routes now return HTTP 410. Old token and ballot documents remain in MongoDB for historical preservation but are no longer accepted or counted in current results.
+
+### Daraja setup
+
+Set the variables above in Render's Environment settings. Use `MPESA_ENVIRONMENT=production` with live credentials, or `sandbox` with sandbox credentials. Do not place consumer keys, consumer secrets, passkeys or the callback secret in HTML, browser JavaScript, Git or chat. Generate a callback secret locally with:
+
+```powershell
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+Use the same shortcode/account type for which the passkey was issued. The current integration supports PayBill STK Push (`CustomerPayBillOnline`) and Buy Goods STK Push (`CustomerBuyGoodsOnline`). It uses Daraja's OAuth client-credentials flow, M-PESA Express STK Push endpoint and callback result.
+
+Paid voting is not anonymous: the payment record contains the payer's M-PESA number and receipt, while the vote-purchase record contains the nominee and quantity. The staff dashboard masks payer phone numbers in its list view. Keep the M-PESA confirmation message and receipt for reconciliation. The university must approve the KSh 10 pay-to-vote model, eligibility rules, privacy notice, refunds, limits, dates and result-certification process before opening public voting.
+
+## Election operation
 
 1. Confirm the authorised eligibility source, election dates, category rules, privacy notice, and approval process with the university.
 2. Keep the election in `draft` while configuration and rehearsals are underway.
@@ -103,7 +141,7 @@ Staff endpoints require `Authorization: Bearer <AWARDS_ADMIN_TOKEN>`:
 
 ## Privacy and security limitations
 
-The app does not provide university SSO or automatically verify voter eligibility. Staff must check an authorised roster before issuing codes. Codes are random and single-use; only a keyed hash is stored. Ballot choices are stored separately from token-redemption records, but this design is not a guarantee of anonymity. Timing, access to infrastructure/logs, code distribution, or a compromised secret may still enable correlation.
+The app does not provide university SSO or automatically verify voter eligibility. The paid-voting model does not establish one-vote-per-person: a purchaser may buy multiple votes, and each transaction identifies a payer phone number, amount, receipt and nominee. Do not describe paid voting as anonymous. The university must approve the pay-to-vote model and its eligibility, privacy, refund and anti-abuse rules before launch.
 
 Never log ballot payloads, plaintext codes, admin tokens, or secret values. The university should determine lawful basis, privacy notice, retention/deletion, authorised access, backup/recovery, result review/certification, dates, tie rules, and escalation contacts before a live event. Seek review from the university's data-protection lead and assess whether a DPIA is required.
 
