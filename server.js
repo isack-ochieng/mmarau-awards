@@ -106,10 +106,19 @@ export function normaliseKenyanPhone(value) {
   return phone;
 }
 
-function darajaTimestamp(date = new Date()) {
-  const two = (number) => String(number).padStart(2, "0");
-  return String(date.getUTCFullYear()) + two(date.getUTCMonth() + 1) + two(date.getUTCDate()) +
-    two(date.getUTCHours()) + two(date.getUTCMinutes()) + two(date.getUTCSeconds());
+export function darajaTimestamp(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Nairobi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return values.year + values.month + values.day + values.hour + values.minute + values.second;
 }
 
 function darajaReady(settings) {
