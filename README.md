@@ -54,7 +54,7 @@ The server creates the required indexes and seeds the configured election/catego
 npm run seed:db
 ```
 
-The seed command requires `MONGODB_URI`. It creates/updates the eight category documents, creates indexes, and inserts the election record only when it does not already exist. It does not delete nominations, ballot codes, or ballots. If an election already exists, its current phase is preserved.
+The seed command requires `MONGODB_URI`. It creates the configured category documents, creates indexes, and inserts the election record only when it does not already exist. It does not delete nominations, ballot codes, or ballots. If an election already exists, its current phase is preserved.
 
 | Collection | Purpose |
 | --- | --- |
@@ -65,7 +65,9 @@ The seed command requires `MONGODB_URI`. It creates/updates the eight category d
 | `ballots` | Submitted category/nominee selections, stored separately from voter-code records |
 | `adminEvents` | Administrative phase/review/code-issuance events |
 
-The JSON source files in `data/` are version-controlled configuration, not exports of live participant data.
+The JSON source files in `data/` are version-controlled configuration, not exports of live participant data. The category list currently contains 11 configured categories, including Fashionista of the Year, Content Creator of the Year and Most Impactful Club.
+
+Nominations may include an optional JPEG, PNG or WebP profile photo. The browser optimises it to a maximum of 900 KB before upload. Photo publication requires a separate consent confirmation. Approved nominees receive a shareable `/nominee/:id` page with Open Graph/Twitter metadata, nominee photo (or the university emblem fallback), and WhatsApp, Facebook, X, LinkedIn and native-device sharing options. Instagram and TikTok availability depends on the device's native share targets; neither is treated as a guaranteed web URL composer.
 
 ## Public routes
 
@@ -76,6 +78,8 @@ The JSON source files in `data/` are version-controlled configuration, not expor
 - `POST /api/nominations` — create a pending nomination
 - `POST /api/votes` — atomically redeem a one-time code and store the ballot
 - `GET /api/results` — published only after the election is closed
+- `GET /nominee/:id` — public, shareable profile for an approved nominee during voting/closed phases; serves social preview metadata
+- `GET /media/nominees/:id` — serves an approved nominee's consented profile image
 
 Staff endpoints require `Authorization: Bearer <AWARDS_ADMIN_TOKEN>`:
 
@@ -87,7 +91,7 @@ Staff endpoints require `Authorization: Bearer <AWARDS_ADMIN_TOKEN>`:
 - `POST /api/admin/voter-tokens` with `{"count": 10}`
 - `POST /api/admin/phase` with `{"phase":"nominations"}`
 
-## Election operation
+## Paid voting direction (not yet enabled)\n\nThe proposed price is KSh 10 per vote. Paid voting must not be enabled until a payment provider is selected and its live credentials, callback URL, settlement/reconciliation rules and refund policy are configured. A payment initiation response is not proof of payment; only a server-verified provider confirmation may create votes. The existing one-time-code ballot workflow is still the active implementation until the paid-voting migration is completed and tested.\n\n## Election operation
 
 1. Confirm the authorised eligibility source, election dates, category rules, privacy notice, and approval process with the university.
 2. Keep the election in `draft` while configuration and rehearsals are underway.
