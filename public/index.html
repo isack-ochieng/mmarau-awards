@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#153a30">
+    <meta name="description" content="Celebrate the people and communities shaping life at Maasai Mara University.">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <title>MMU Awards — Celebrate campus excellence</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="topline">
+      <span>MAASAI MARA UNIVERSITY</span>
+      <span>THE MMU CAMPUS AWARDS <span aria-hidden="true">✳</span> 2026</span>
+    </div>
+    <header class="site-header">
+      <a class="brand" href="#home" aria-label="MMU Awards home">
+        <span class="brand-mark" aria-hidden="true">M</span>
+        <span class="brand-copy"><strong>MMU</strong><small>AWARDS</small></span>
+      </a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="#categories">The awards</a>
+        <a href="#nominate">Nominate</a>
+        <a href="#vote">Vote</a>
+      </nav>
+      <a class="header-cta" id="header-cta" href="#nominate">Make a nomination <span aria-hidden="true">↗</span></a>
+      <button class="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false">☰</button>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="home">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="eyebrow-dot"></span> A CAMPUS CELEBRATION <span>·</span> <span id="status-label" role="status">NOMINATIONS OPEN</span></div>
+          <h1>Big hearts.<br><em>Brighter</em> campus.</h1>
+          <p class="hero-intro">The people who make Maasai Mara University feel like home deserve their moment in the spotlight.</p>
+          <div class="hero-actions">
+            <a class="button button-gold" id="hero-cta" href="#nominate">Celebrate someone <span aria-hidden="true">↗</span></a>
+            <a class="text-link" href="#categories">Explore the awards <span aria-hidden="true">↓</span></a>
+          </div>
+          <div class="hero-footnote"><span class="mini-avatars" aria-hidden="true"><i>M</i><i>✳</i><i>U</i></span> <span>Made for our campus, by our campus.</span></div>
+        </div>
+        <div class="hero-art" aria-label="Illustration of the campus awards trophy">
+          <div class="art-sun"></div><div class="art-ring"></div>
+          <div class="art-star star-one">✳</div><div class="art-star star-two">✦</div>
+          <div class="award-card card-back"><span>MMU · 2026</span><strong>Good people<br>make great<br>campuses.</strong><i>✳</i></div>
+          <div class="award-card card-front">
+            <div class="card-top"><span>THE PEOPLE'S<br>CHOICE</span><span class="card-year">20<br>26</span></div>
+            <div class="trophy" aria-hidden="true"><span>✦</span></div>
+            <div class="card-bottom"><span>MAASAI MARA UNIVERSITY</span><b>AWARDS</b></div>
+          </div>
+          <div class="art-caption"><span class="caption-line"></span> THE MMU WAY <span>·</span> 2026</div>
+        </div>
+      </section>
+
+      <div id="preview-banner" class="notice notice-preview" role="status" hidden>
+        Preview mode: submissions are held in memory and disappear when the server restarts.
+      </div>
+
+      <section class="process-strip" aria-label="How the awards work">
+        <div class="process-heading"><span class="section-kicker">GOOD THINGS<br>HAPPEN IN STEPS</span></div>
+        <div class="process-step"><span class="step-number">01</span><div><h2>Put a name forward</h2><p>Tell us who makes campus better.</p></div></div>
+        <div class="process-step"><span class="step-number">02</span><div><h2>Meet the nominees</h2><p>Approved nominees get their moment.</p></div></div>
+        <div class="process-step"><span class="step-number">03</span><div><h2>Make your choice</h2><p>One campus voice can make a difference.</p></div></div>
+      </section>
+
+      <section class="section categories-section" id="categories">
+        <div class="section-heading">
+          <div><span class="section-kicker">THE PEOPLE WHO MAKE US, US</span><h2>Eight ways to say<br><em>“we see you.”</em></h2></div>
+          <p>From the lecture hall to the pitch, every corner of campus has a story worth celebrating.</p>
+        </div>
+        <div class="category-grid" id="category-grid" aria-live="polite"></div>
+      </section>
+
+      <section class="nomination-section" id="nominate">
+        <div class="nomination-aside">
+          <span class="section-kicker">YOUR SHOUT-OUT STARTS HERE</span>
+          <h2 id="nomination-aside-title">Know someone<br>who <em>shows up?</em></h2>
+          <p id="nomination-aside-copy">Nominate a student, lecturer, staff member, club or team whose contribution deserves a little extra love.</p>
+          <div class="aside-note" id="nomination-aside-note"><span class="note-icon">✳</span><span><strong>A note on consent</strong><br>Please make sure your nominee is happy to be considered before sending their name our way.</span></div>
+        </div>
+        <form id="nomination-form" class="form-card">
+          <div class="form-top"><span class="section-kicker">01 / NOMINATION</span><span class="form-required">* Required</span></div>
+          <label for="nominee-category">Which award? <span>*</span></label>
+          <select id="nominee-category" name="category" required>
+            <option value="">Choose a category</option>
+          </select>
+          <div class="field-row">
+            <div><label for="nominee-name">Nominee's name <span>*</span></label><input id="nominee-name" name="name" maxlength="80" placeholder="Their full name" required></div>
+            <div><label for="nominee-affiliation">Campus role or group <span>*</span></label><input id="nominee-affiliation" name="affiliation" maxlength="80" placeholder="e.g. 3rd year, Education" required></div>
+          </div>
+          <label for="nominee-reason">What makes them special? <span>*</span></label>
+          <textarea id="nominee-reason" name="reason" maxlength="500" rows="4" placeholder="Share a moment, a contribution, or the difference they make (up to 500 characters)." required></textarea>
+          <label class="check-row"><input type="checkbox" name="consent" required><span>I confirm the nominee has agreed to be considered. <b>*</b></span></label>
+          <button class="button button-dark form-submit" type="submit">Send the love <span aria-hidden="true">↗</span></button>
+          <p class="form-message" id="nomination-message" role="status" aria-live="polite"></p>
+          <p class="privacy-hint">Nominations are reviewed by the awards team before they appear publicly.</p>
+        </form>
+        <div class="form-card nomination-closed-panel" id="nomination-closed-panel" hidden>
+          <span class="section-kicker">NOMINATION STATUS</span>
+          <h3 id="nomination-closed-title">Nominations are not open yet.</h3>
+          <p id="nomination-closed-copy">The awards team will share the nomination dates soon.</p>
+          <a class="button button-dark" id="nomination-closed-link" href="#categories">Explore the awards <span aria-hidden="true">↗</span></a>
+        </div>
+      </section>
+
+      <section class="section voting-section" id="vote">
+        <div class="section-heading">
+          <div><span class="section-kicker">YOUR CAMPUS, YOUR VOICE</span><h2 id="vote-section-title">When it’s time,<br><em>make it count.</em></h2></div>
+          <p id="vote-section-description">Voting will open after nominations have been reviewed. Come back to meet this year’s nominees and cast your ballot.</p>
+        </div>
+        <div class="vote-panel" id="vote-panel">
+          <div class="vote-panel-icon" aria-hidden="true">✳</div>
+          <div><span class="section-kicker" id="vote-kicker">UP NEXT</span><h3 id="vote-title">The nominees are getting ready.</h3><p id="vote-description">Approved nominees will appear here when the voting window opens.</p></div>
+          <a class="button button-outline" href="#categories">See the categories <span aria-hidden="true">↗</span></a>
+        </div>
+        <form id="ballot-form" class="form-card ballot-card" hidden>
+          <div class="form-top"><span class="section-kicker">02 / YOUR BALLOT</span><span class="form-required">Choose at least one</span></div>
+          <div id="ballot-categories"></div>
+          <div class="field-row ballot-identity">
+            <div><label for="voter-token">One-time campus ballot code <span>*</span></label><input id="voter-token" name="token" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required placeholder="Enter your ballot code"></div>
+            <p>Codes are distributed by the awards team after eligibility checks. Keep yours private. Ballot choices are stored separately, but this is not a guarantee of anonymity.</p>
+          </div>
+          <button class="button button-dark form-submit" type="submit">Review &amp; submit ballot <span aria-hidden="true">↗</span></button>
+          <p class="form-message" id="ballot-message" role="status" aria-live="polite"></p>
+        </form>
+        <div class="results-panel" id="results-panel" hidden><span class="section-kicker">THE CAMPUS HAS SPOKEN</span><h3>Celebrating this year's nominees.</h3><div id="results-list"></div></div>
+      </section>
+
+      <section class="admin-section" id="staff-review">
+        <details class="admin-details">
+          <summary>Awards team · nomination review</summary>
+          <div class="admin-box">
+            <label for="admin-token">Staff review key</label>
+            <form id="admin-form" class="admin-controls"><input id="admin-token" type="password" autocomplete="off" placeholder="Enter your review key"><button class="button button-dark" id="load-reviews" type="submit">Load nominations</button></form>
+            <p class="form-message" id="admin-message" role="status"></p>
+            <div id="admin-queue"></div>
+            <form id="token-form" class="token-form">
+              <label for="token-count">Issue codes for roster-verified eligible voters</label>
+              <div class="admin-controls"><input id="token-count" name="count" type="number" min="1" max="100" value="10" required><button class="button button-dark" type="submit">Generate codes</button></div>
+              <p class="privacy-hint">Codes are shown once. Copy and distribute them securely to eligible voters; never publish them.</p>
+              <textarea id="issued-tokens" rows="5" readonly hidden aria-label="Newly generated ballot codes"></textarea>
+              <p class="form-message" id="token-message" role="status"></p>
+            </form>
+          </div>
+        </details>
+      </section>
+
+      <section class="privacy-section">
+        <span class="section-kicker">BUILT WITH CARE</span>
+        <p>Single-use ballot codes are issued after the awards team checks eligibility; only a keyed code hash is stored with redemption status, separately from ballot choices. Code sharing, timing and system access can still affect privacy, so this service does not promise guaranteed anonymity. The university should confirm its eligibility and review arrangements before a live election.</p>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <a class="brand footer-brand" href="#home"><span class="brand-mark">M</span><span class="brand-copy"><strong>MMU</strong><small>AWARDS</small></span></a>
+      <span>For the people who make this place.</span>
+      <a href="#home">Back to top ↑</a>
+    </footer>
+  </body>
+</html>
