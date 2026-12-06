@@ -98,10 +98,10 @@ function requireText(value, label, maxLength) {
 function adminAuthorized(request, token) {
 function normaliseKenyanPhone(value) {
   if (typeof value !== "string") throw Object.assign(new Error("Enter a Kenyan M-PESA phone number."), { status: 400 });
-  let phone = value.trim().replace(/[\\s()-]/g, "");
+  let phone = value.trim().replace(/[\s()-]/g, "");
   if (phone.startsWith("+")) phone = phone.slice(1);
-  if (/^0[17]\\d{8}$/.test(phone)) phone = "254" + phone.slice(1);
-  if (!/^254[17]\\d{8}$/.test(phone)) {
+  if (/^0[17]\d{8}$/.test(phone)) phone = "254" + phone.slice(1);
+  if (!/^254[17]\d{8}$/.test(phone)) {
     throw Object.assign(new Error("Use a valid Kenyan number, for example 0712345678 or 254712345678."), { status: 400 });
   }
   return phone;
@@ -526,6 +526,111 @@ export function createApp({ database = null, mongoClient = null, settings = getS
 
   async function handleApi(request, response, url) {
     const { pathname } = url;
+    if (request.method === "GET" && pathname === "/api/payments/config") {
+      return sendJson(response, 200, {
+        pricePerVoteKes: votePriceKes,
+        maxVotesPerPurchase,
+        paymentsEnabled: Boolean(database && darajaReady(settings) && await currentPhase() === "voting")
+      });
+    }
+
+    const callbackMatch = pathname.match(new RegExp("^/api/payments/mpesa/callback/([^/]+)$"));
+    if (request.method === "POST" && callbackMatch) {
+      const supplied = Buffer.from(decodeURIComponent(callbackMatch[1]));
+      const expected = Buffer.from(settings.mpesaCallbackSecret);
+      if (!expected.length || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+        return sendJson(response, 404, { error: "Not found." });
+      }
+      if (!database || !mongoClient) return sendJson(response, 503, { error: "Payment callback storage is unavailable." });
+      const body = await readJson(request);
+      await processMpesaCallback(body);
+      return sendJson(response, 200, { ResultCode: 0, ResultDesc: "Accepted" });
+    }
+
+    if (request.method === "POST" && pathname === "/api/payments/mpesa/stkpush") {
+      if (await currentPhase() !== "voting") return sendJson(response, 409, { error: "Paid voting is not open right now." });
+      if (!database) return sendJson(response, 503, { error: "Paid voting requires persistent MongoDB storage." });
+      if (!darajaReady(settings)) return sendJson(response, 503, { error: "M-PESA payments are not configured yet. Please contact the awards team." });
+      const body = await readJson(request);
+      const nomineeId = requireText(body.nomineeId, "Nominee", 64);
+      if (!ObjectId.isValid(nomineeId)) return sendJson(response, 400, { error: "Choose a valid approved nominee." });
+      const nominee = await database.collection("nominations").findOne({
+        _id: new ObjectId(nomineeId),
+        electionId: settings.electionId,
+        status: "approved"
+      });
+      if (!nominee) return sendJson(response, 404, { error: "That nominee is not available for voting." });
+      const quantity = Number(body.quantity);
+      if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > maxVotesPerPurchase) {
+        return sendJson(response, 400, { error: "Choose between 1 and " + maxVotesPerPurchase + " votes per payment." });
+      }
+      const phoneNumber = normaliseKenyanPhone(body.phoneNumber);
+      const amountKes = quantity * votePriceKes;
+      const paymentId = randomUUID();
+      await database.collection("payments").insertOne({
+        paymentId,
+        electionId: settings.electionId,
+        nomineeId: nominee._id.toString(),
+        nomineeName: nominee.name,
+        category: nominee.category,
+        phoneNumber,
+        quantity,
+        amountKes,
+        currency: "KES",
+        status: "initiating",
+        createdAt: new Date(),
+        updatedAt: new Date()
+      });
+      try {
+        const stk = await initiateMpesaPayment({ paymentId, phoneNumber, quantity, amountKes });
+        await database.collection("payments").updateOne(
+          { paymentId, status: "initiating" },
+          { $set: {
+            status: "pending",
+            merchantRequestId: stk.MerchantRequestID || null,
+            checkoutRequestId: stk.CheckoutRequestID,
+            customerMessage: String(stk.CustomerMessage || "Check your phone and enter your M-PESA PIN.").slice(0, 220),
+            updatedAt: new Date()
+          } }
+        );
+        return sendJson(response, 202, {
+          paymentId, status: "pending", quantity, amountKes, nomineeName: nominee.name,
+          message: "M-PESA prompt sent. Check your phone and enter your PIN to complete payment."
+        });
+      } catch (error) {
+        await database.collection("payments").updateOne(
+          { paymentId, status: "initiating" },
+          { $set: { status: "failed", resultDescription: String(error.message || "M-PESA request failed.").slice(0, 220), updatedAt: new Date(), failedAt: new Date() } }
+        );
+        throw Object.assign(new Error("M-PESA could not initiate this payment. Check the phone number and try again."), { status: 502 });
+      }
+    }
+
+    const paymentStatusMatch = pathname.match(new RegExp("^/api/payments/([a-f0-9-]{36})$"));
+    if (request.method === "GET" && paymentStatusMatch) {
+      if (!database) return sendJson(response, 503, { error: "Payment status is unavailable." });
+      const payment = await database.collection("payments").findOne({
+        paymentId: paymentStatusMatch[1],
+        electionId: settings.electionId
+      }, { projection: { paymentId: 1, status: 1, nomineeName: 1, quantity: 1, amountKes: 1, mpesaReceiptNumber: 1, createdAt: 1, paidAt: 1 } });
+      if (!payment) return sendJson(response, 404, { error: "Payment reference not found." });
+      return sendJson(response, 200, {
+        paymentId: payment.paymentId,
+        status: payment.status,
+        nomineeName: payment.nomineeName,
+        quantity: payment.quantity,
+        amountKes: payment.amountKes,
+        receipt: payment.mpesaReceiptNumber || null,
+        createdAt: payment.createdAt,
+        paidAt: payment.paidAt || null,
+        message: payment.status === "paid" ? "Payment confirmed. Your votes have been added." :
+          payment.status === "failed" ? "Payment was not completed. Please try again." :
+          payment.status === "review" ? "Payment needs a manual check. Please contact the awards team before paying again." :
+          "Waiting for M-PESA payment confirmation."
+      });
+    }
+
+
 
     if (request.method === "GET" && pathname === "/api/health") {
       if (!database) return sendJson(response, 503, { status: "degraded", storageMode: "preview" });
@@ -544,7 +649,9 @@ export function createApp({ database = null, mongoClient = null, settings = getS
         categories: awardCategories,
         nominees: ["voting", "closed"].includes(phase) ? nominees : [],
         storageMode: database ? "mongodb" : "preview",
-        votingReady: Boolean(settings.adminToken && (!database || settings.voterHashSecret.length >= 32))
+        votingReady: Boolean(database && darajaReady(settings)),
+        votePriceKes,
+        paymentsEnabled: Boolean(database && darajaReady(settings) && phase === "voting")
       });
     }
 
@@ -574,56 +681,7 @@ export function createApp({ database = null, mongoClient = null, settings = getS
     }
 
     if (request.method === "POST" && pathname === "/api/votes") {
-      if (await currentPhase() !== "voting") return sendJson(response, 409, { error: "Voting is not open right now." });
-      if (!settings.adminToken || (database && settings.voterHashSecret.length < 32)) {
-        return sendJson(response, 503, { error: "Voting is not configured yet. Please contact the awards team." });
-      }
-      const body = await readJson(request);
-      const token = requireText(body.token, "Campus ballot code", 128);
-      const awardCategories = await currentCategories();
-      if (!Array.isArray(body.choices) || body.choices.length < 1 || body.choices.length > awardCategories.length) {
-        return sendJson(response, 400, { error: "Choose at least one nominee before submitting your ballot." });
-      }
-      const nominees = await approvedNominations();
-      const nomineeById = new Map(nominees.map((nominee) => [nominee.id, nominee]));
-      const seenCategories = new Set();
-      const choices = body.choices.map((choice) => {
-        const nominee = nomineeById.get(choice?.nomineeId);
-        if (!nominee || !awardCategories.some((category) => category.id === choice?.category && category.id === nominee.category)) {
-          throw Object.assign(new Error("Choose an approved nominee for each selected category."), { status: 400 });
-        }
-        if (seenCategories.has(choice.category)) {
-          throw Object.assign(new Error("Choose only one nominee in each category."), { status: 400 });
-        }
-        seenCategories.add(choice.category);
-        return { category: choice.category, nomineeId: nominee.id };
-      });
-      const tokenHash = hashVoterToken(token);
-      const ballot = { electionId: settings.electionId, choices, submittedAt: new Date() };
-      if (database) {
-        const session = mongoClient.startSession();
-        try {
-          await session.withTransaction(async () => {
-            const redemption = await database.collection("voterTokens").updateOne(
-              { electionId: settings.electionId, tokenHash, redeemedAt: null },
-              { $set: { redeemedAt: new Date() } },
-              { session }
-            );
-            if (!redemption.matchedCount) {
-              throw Object.assign(new Error("This ballot code is invalid or has already been used."), { status: 409 });
-            }
-            await database.collection("ballots").insertOne(ballot, { session });
-          });
-        } finally {
-          await session.endSession();
-        }
-      } else {
-        const eligibility = preview.voterTokens.get(tokenHash);
-        if (!eligibility || eligibility.redeemed) return sendJson(response, 409, { error: "This ballot code is invalid or has already been used." });
-        eligibility.redeemed = true;
-        preview.ballots.push(ballot);
-      }
-      return sendJson(response, 201, { message: "Your ballot has been recorded. Thank you for celebrating campus excellence." });
+      return sendJson(response, 410, { error: "One-time-code voting has been retired. Purchase votes using M-PESA instead." });
     }
 
     if (request.method === "GET" && pathname === "/api/results") {
