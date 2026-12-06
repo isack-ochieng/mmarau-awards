@@ -54,5 +54,26 @@
     "description": "For a new voice already making an exceptional contribution to campus life.",
     "symbol": "✷",
     "sortOrder": 8
+  },
+  {
+    "id": "fashionista",
+    "title": "Fashionista of the Year",
+    "description": "Recognising a distinctive personal style, creativity and confidence in campus fashion.",
+    "symbol": "✧",
+    "sortOrder": 9
+  },
+  {
+    "id": "content-creator",
+    "title": "Content Creator of the Year",
+    "description": "For the creator whose original digital work informs, entertains or connects the campus community.",
+    "symbol": "✦",
+    "sortOrder": 10
+  },
+  {
+    "id": "most-impactful-club",
+    "title": "Most Impactful Club",
+    "description": "Celebrating the club or society creating meaningful, visible change across the university community.",
+    "symbol": "✥",
+    "sortOrder": 11
   }
 ]
