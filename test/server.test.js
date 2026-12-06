@@ -447,7 +447,11 @@ test("only an exact successful Daraja callback credits paid votes, and duplicate
     }
   };
   const settings = { ...defaultSettings(), mpesaCallbackSecret: secret };
-  await withServer(settings, async (base) => {
+  const server = createApp({ settings, database, mongoClient });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const base = "http://127.0.0.1:" + address.port;
+  try {
     const successCallback = {
       Body: {
         stkCallback: {
@@ -496,5 +500,7 @@ test("only an exact successful Daraja callback credits paid votes, and duplicate
     assert.equal(mismatchPayment.status, "review");
     assert.equal(votePurchases.length, 1);
     assert.ok(adminEvents.some((event) => event.type === "mpesa_payment_review"));
-  });
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
 });
