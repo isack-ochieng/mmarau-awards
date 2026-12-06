@@ -340,8 +340,8 @@ $("#logout-button").addEventListener("click", () => {
   $("#login-panel").hidden = false;
   $("#nomination-queue").innerHTML = '<p class="queue-empty">Sign in to load the nomination queue.</p>';
   $("#activity-list").innerHTML = '<li class="activity-empty">Sign in to view staff activity.</li>';
-  $("#code-output").value = "";
-  $("#code-output-panel").hidden = true;
+  $("#payment-list").innerHTML = '<p class="queue-empty">Sign in to load M-PESA transactions.</p>';
+  $("#payments-count").textContent = "Sign in to load transactions";
   message("#auth-message", "You have signed out.");
   $("#admin-token").focus();
 });
