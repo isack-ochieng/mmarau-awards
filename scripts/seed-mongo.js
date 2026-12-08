@@ -30,7 +30,15 @@ try {
     db.collection("voterTokens").createIndex({ electionId: 1, redeemedAt: 1 }),
     db.collection("ballots").createIndex({ electionId: 1, submittedAt: 1 }),
     db.collection("categories").createIndex({ electionId: 1, categoryId: 1 }, { unique: true }),
-    db.collection("adminEvents").createIndex({ electionId: 1, createdAt: -1 })
+    db.collection("adminEvents").createIndex({ electionId: 1, createdAt: -1 }),
+    db.collection("payments").createIndex({ paymentId: 1 }, { unique: true }),
+    db.collection("payments").createIndex({ idempotencyKey: 1 }, { unique: true, sparse: true }),
+    db.collection("payments").createIndex({ checkoutRequestId: 1 }, { unique: true, sparse: true }),
+    db.collection("payments").createIndex({ mpesaReceiptNumber: 1 }, { unique: true, sparse: true }),
+    db.collection("payments").createIndex({ electionId: 1, status: 1, createdAt: -1 }),
+    db.collection("payments").createIndex({ electionId: 1, phoneNumber: 1, status: 1, createdAt: -1 }),
+    db.collection("votePurchases").createIndex({ paymentId: 1 }, { unique: true }),
+    db.collection("votePurchases").createIndex({ electionId: 1, nomineeId: 1 })
   ]);
 
   await db.collection("elections").updateOne(
