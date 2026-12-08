@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
-import { darajaTimestamp, normaliseKenyanPhone, recordAdminEvent, requireText } from "./shared.js";
+import { timingSafeEqual } from "node:crypto";
+import { darajaTimestamp, normaliseKenyanPhone, recordAdminEvent } from "./shared.js";
 
 let cachedAccessToken = "";
 let cachedAccessTokenExpiresAt = 0;
@@ -14,8 +15,7 @@ export function callbackSecretMatches(suppliedSecret, expectedSecret) {
   if (!expectedSecret || typeof suppliedSecret !== "string") return false;
   const supplied = Buffer.from(suppliedSecret);
   const expected = Buffer.from(expectedSecret);
-  return supplied.length === expected.length && supplied.length > 0 &&
-    supplied.every((value, index) => value === expected[index]);
+  return supplied.length === expected.length && supplied.length > 0 && timingSafeEqual(supplied, expected);
 }
 
 async function getAccessToken(settings) {
