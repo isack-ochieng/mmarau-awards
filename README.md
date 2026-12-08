@@ -192,7 +192,7 @@ The server calculates the amount as `quantity × 10`; it does not trust an amoun
 The callback URL is generated from `PUBLIC_BASE_URL` and `MPESA_CALLBACK_SECRET`:
 
 ```text
-https://mmarau-awards.onrender.com/api/payments/mpesa/callback/<MPESA_CALLBACK_SECRET>
+https://<your-pages-project>.pages.dev/api/payments/mpesa/callback/<MPESA_CALLBACK_SECRET>
 ```
 
 No callback URL registration step is required by this application: the URL is included in each STK Push request. It must be publicly reachable over HTTPS.
