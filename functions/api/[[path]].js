@@ -1,4 +1,5 @@
 import { ObjectId } from "mongodb";
+import { randomUUID } from "node:crypto";
 import {
   VOTE_PRICE_KES, MAX_VOTES_PER_PURCHASE, ALLOWED_PHASES,
   openDatabase, settingsFromEnv, json, readJson, requireText,
@@ -26,15 +27,6 @@ function paymentStatusMessage(status) {
   return "Waiting for M-PESA payment confirmation.";
 }
 
-async function readNomineeImage(db, settings, id) {
-  const nominee = await findApprovedNominee(db, settings, id);
-  if (!nominee?.profileImage?.data) return null;
-  const data = nominee.profileImage.data;
-  if (Buffer.isBuffer(data)) return { data, contentType: nominee.profileImage.contentType || "application/octet-stream" };
-  if (data instanceof Uint8Array) return { data: new Uint8Array(data), contentType: nominee.profileImage.contentType || "application/octet-stream" };
-  if (typeof data.value === "function") return { data: data.value(true), contentType: nominee.profileImage.contentType || "application/octet-stream" };
-  return null;
-}
 
 export async function onRequest(context) {
   const { request, env } = context;
@@ -194,7 +186,7 @@ export async function onRequest(context) {
       }
 
       const amountKes = quantity * VOTE_PRICE_KES;
-      const paymentId = crypto.randomUUID();
+      const paymentId = randomUUID();
       const accountReference = "MMUA" + paymentId.replace(/-/g, "").slice(0, 8).toUpperCase();
       const payment = {
         paymentId,
