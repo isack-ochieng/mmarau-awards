@@ -38,6 +38,24 @@ export async function onRequest(context) {
   try {
     const settings = settingsFromEnv(env);
 
+    const callbackMatch = pathname.match(/^\/api\/payments\/mpesa\/callback\/([^/]+)$/);
+    if (request.method === "POST" && callbackMatch) {
+      let suppliedSecret = "";
+      try { suppliedSecret = decodeURIComponent(callbackMatch[1]); } catch {}
+      if (!callbackSecretMatches(suppliedSecret, settings.mpesaCallbackSecret)) {
+        return json({ error: "Not found." }, 404);
+      }
+      const callbackConnection = await openDatabase(env);
+      client = callbackConnection.client;
+      const callbackBody = await readJson(request);
+      await processMpesaCallback(callbackConnection.db, client, settings, callbackBody);
+      return json({ ResultCode: 0, ResultDesc: "Accepted" });
+    }
+
+    if (pathname.startsWith("/api/admin/") && !adminAuthorized(request, settings.adminToken)) {
+      return json({ error: "Staff access required." }, 401);
+    }
+
     if (request.method === "GET" && pathname === "/api/payments/config") {
       if (!env.MONGODB_URI) {
         return json({ pricePerVoteKes: VOTE_PRICE_KES, maxVotesPerPurchase: MAX_VOTES_PER_PURCHASE, paymentsEnabled: false });
@@ -115,17 +133,6 @@ export async function onRequest(context) {
 
     if (request.method === "POST" && pathname === "/api/votes") {
       return json({ error: "One-time-code voting has been retired. Purchase votes using M-PESA instead." }, 410);
-    }
-
-    const callbackMatch = pathname.match(/^\/api\/payments\/mpesa\/callback\/([^/]+)$/);
-    if (request.method === "POST" && callbackMatch) {
-      const suppliedSecret = decodeURIComponent(callbackMatch[1]);
-      if (!callbackSecretMatches(suppliedSecret, settings.mpesaCallbackSecret)) {
-        return json({ error: "Not found." }, 404);
-      }
-      const body = await readJson(request);
-      await processMpesaCallback(db, client, settings, body);
-      return json({ ResultCode: 0, ResultDesc: "Accepted" });
     }
 
     if (request.method === "POST" && pathname === "/api/payments/mpesa/stkpush") {
@@ -290,9 +297,6 @@ export async function onRequest(context) {
       });
     }
 
-    if (pathname.startsWith("/api/admin/") && !adminAuthorized(request, settings.adminToken)) {
-      return json({ error: "Staff access required." }, 401);
-    }
 
     if (request.method === "GET" && pathname === "/api/admin/overview") {
       return json(await adminOverview(db, settings));
