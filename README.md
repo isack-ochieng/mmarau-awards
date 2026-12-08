@@ -1,6 +1,6 @@
 # MMU Awards
 
-A ceremony-led, mobile-first awards and recognition platform for Maasai Mara University. One Node.js Render Web Service serves the public experience, staff workspace, and JSON API. MongoDB Atlas stores election data.
+A ceremony-led, mobile-first awards and recognition platform for Maasai Mara University. The Cloudflare Pages deployment serves the public experience and runs its API, staff workspace, nominee pages and Daraja callbacks through Pages Functions. MongoDB Atlas stores election data. The original Node.js server remains available for the existing Render deployment and local API tests.
 
 ## Stack
 
@@ -8,7 +8,8 @@ A ceremony-led, mobile-first awards and recognition platform for Maasai Mara Uni
 - Native Node HTTP server (no Express runtime)
 - HTML, CSS, and browser JavaScript
 - MongoDB Atlas via the official MongoDB Node driver
-- Render Web Service
+- Cloudflare Pages + Pages Functions (production target)
+- Node.js HTTP server retained as a Render fallback
 - Node built-in test runner
 
 ## Local setup
@@ -23,7 +24,90 @@ Open http://localhost:3000. Without `MONGODB_URI`, the app runs in temporary pre
 
 For local MongoDB use, set the environment variables in your shell. The app does not load a `.env` file automatically.
 
-## Render configuration
+## Cloudflare Pages + MongoDB deployment
+
+The Cloudflare deployment uses the existing `public/` directory for static assets and `functions/` for server-side routes. The Pages Functions runtime uses the MongoDB Node.js driver with Node.js compatibility. It connects directly to Atlas for each API invocation. Cloudflare documents this direct-connection mode for low-traffic applications; a fresh connection adds roughly 300 ms of overhead. The existing Render server is retained as a fallback until the Pages deployment has passed payment and election checks.
+
+### Cloudflare Pages project settings
+
+Create a Pages project connected to this repository and select the `cloudflare-pages-mongodb` branch while validating this migration. Set:
+
+- Root directory: repository root
+- Build command: `npm install`
+- Build output directory: `public`
+- Functions directory: `functions` (detected automatically)
+- Compatibility date: `2026-12-08`
+- Compatibility flag: `nodejs_compat`
+
+The repository's `wrangler.toml` contains the Pages output directory, compatibility settings and non-sensitive defaults. After the Pages project is created, set `PUBLIC_BASE_URL` to its exact HTTPS `pages.dev` URL or configured custom domain.
+
+### Encrypted Cloudflare secrets
+
+In Cloudflare Dashboard → Workers & Pages → your Pages project → Settings → Variables and Secrets, add the following values and choose **Encrypt** for each one:
+
+| Secret name | Value |
+| --- | --- |
+| `MONGODB_URI` | MongoDB Atlas application connection string |
+| `MPESA_CONSUMER_KEY` | Daraja app consumer key |
+| `MPESA_CONSUMER_SECRET` | Daraja app consumer secret |
+| `MPESA_PASSKEY` | Lipa na M-PESA Online passkey |
+| `MPESA_CALLBACK_SECRET` | Unique random secret of at least 32 characters |
+| `AWARDS_ADMIN_TOKEN` | Separate long random token for staff access |
+
+Do **not** put Daraja credentials in MongoDB. MongoDB holds payment intents, callback details, M-PESA receipts and vote credits. Cloudflare Secrets hold the credentials that authorise requests to Safaricom. Secrets cannot be read back from the Cloudflare dashboard after they are saved.
+
+Add these non-secret variables under the same Pages settings:
+
+| Variable | Suggested value |
+| --- | --- |
+| `MONGODB_DATABASE` | `mmu_awards` |
+| `AWARDS_ELECTION_ID` | `mmu-awards-2026` |
+| `AWARDS_PHASE` | `draft` (used only if the election document does not exist) |
+| `MPESA_ENVIRONMENT` | `sandbox` until sandbox checkout and callback tests pass |
+| `MPESA_SHORTCODE` | Your Daraja PayBill shortcode or Buy Goods till |
+| `MPESA_TRANSACTION_TYPE` | `CustomerPayBillOnline` or `CustomerBuyGoodsOnline`, matching your shortcode |
+| `PUBLIC_BASE_URL` | Exact public HTTPS origin of this Pages deployment |
+
+Set secrets and variables separately for Preview and Production. Keep Preview on Daraja sandbox credentials. Do not switch Production to `MPESA_ENVIRONMENT=production` until the live shortcode, passkey, callback and reconciliation workflow has been verified. The STK Push callback is generated from `PUBLIC_BASE_URL` and `MPESA_CALLBACK_SECRET`.
+
+Generate unique secrets locally in PowerShell; do not paste the generated values into GitHub, issues or chat:
+
+```powershell
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+Run that command separately for `MPESA_CALLBACK_SECRET` and `AWARDS_ADMIN_TOKEN`.
+
+### MongoDB Atlas setup and indexes
+
+Use a dedicated MongoDB database user with read/write access only to `mmu_awards`; do not use the Atlas account owner or project administrator credentials as the application user. Copy the Atlas connection string and save it as the encrypted Cloudflare `MONGODB_URI` secret.
+
+The seed command creates the election record only if it does not already exist, preserves an existing phase, seeds the 13 configured categories and creates the unique payment/receipt/vote indexes:
+
+```powershell
+$env:MONGODB_URI = "paste-the-Atlas-connection-string-locally"
+$env:MONGODB_DATABASE = "mmu_awards"
+npm run seed:db
+Remove-Item Env:MONGODB_URI
+```
+
+The app uses the same database and collections as the Render deployment. No data copy is required when both runtimes point to the existing Atlas database. The new seed indexes are additive and do not delete or rewrite election, nomination, payment or vote data.
+
+**Atlas network access warning:** Cloudflare's shared Pages/Workers egress does not give this free deployment a single fixed source IP to allowlist. Atlas Free clusters do not support private endpoints or VPC peering. A direct connection may therefore require an Atlas IP access-list entry of `0.0.0.0/0`, which permits network access attempts from any IP. This is a security trade-off, not a preferred production posture. Only consider it with a dedicated least-privilege database user, a long unique password, TLS and no exposed connection string. Atlas explicitly warns that `0.0.0.0/0` allows access from anywhere. For a higher-assurance production deployment, use fixed egress/private networking or a paid database/network tier that supports it.
+
+Atlas Free is appropriate for a small pilot and low-volume development; review its storage, throughput and backup limitations before processing real public-election payments at scale. Monitor MongoDB usage and Cloudflare Pages/Functions limits rather than assuming either free tier is unlimited.
+
+### Local Pages Functions development
+
+Create an untracked `.dev.vars` file in the repository root with the same variable names used by Cloudflare. Keep `.dev.vars` out of Git. Start the local Pages runtime with:
+
+```sh
+npm run dev:pages
+```
+
+The static site is served from `public/`; the functions under `functions/` handle the same-origin API routes. The existing `npm start` command still launches the Render/Node server for fallback and regression checks.
+
+## Legacy Render configuration
 
 Create one Render **Web Service** connected to this repository:
 
@@ -48,7 +132,7 @@ Set these in Render → Environment → Environment Variables:
 | `MPESA_PASSKEY` | Lipa na M-PESA Online passkey for that shortcode |
 | `MPESA_TRANSACTION_TYPE` | `CustomerPayBillOnline` or `CustomerBuyGoodsOnline` |
 | `MPESA_CALLBACK_SECRET` | Random URL-safe secret, at least 32 characters, used to protect the callback route |
-| `PUBLIC_BASE_URL` | Optional public HTTPS origin; defaults to `https://mmarau-awards.onrender.com`
+| `PUBLIC_BASE_URL` | Required public HTTPS origin of the Cloudflare Pages deployment
 
 Never commit credentials, `.env` files, ballot codes, or secret values. Do not upload the production `.env` as a substitute for Render environment variables.
 
@@ -108,7 +192,7 @@ The server calculates the amount as `quantity × 10`; it does not trust an amoun
 The callback URL is generated from `PUBLIC_BASE_URL` and `MPESA_CALLBACK_SECRET`:
 
 ```text
-https://mmarau-awards.onrender.com/api/payments/mpesa/callback/<MPESA_CALLBACK_SECRET>
+https://<your-pages-project>.pages.dev/api/payments/mpesa/callback/<MPESA_CALLBACK_SECRET>
 ```
 
 No callback URL registration step is required by this application: the URL is included in each STK Push request. It must be publicly reachable over HTTPS.
