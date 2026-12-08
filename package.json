@@ -10,7 +10,9 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
-    "seed:db": "node scripts/seed-mongo.js"
+    "seed:db": "node scripts/seed-mongo.js",
+    "dev:pages": "npx wrangler pages dev ./public",
+    "deploy:pages": "npx wrangler pages deploy ./public"
   },
   "dependencies": {
     "mongodb": "^7.10.0"
