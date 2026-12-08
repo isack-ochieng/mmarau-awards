@@ -1,5 +1,4 @@
-import { Buffer } from "node:buffer";
-import { openDatabase, settingsFromEnv, findApprovedNominee, profileImageBuffer, textResponse } from "../../../_lib/shared.js";
+import { openDatabase, settingsFromEnv, findApprovedNominee, profileImageBuffer, textResponse } from "../../_lib/shared.js";
 
 export async function onRequest(context) {
   const { request, env, params } = context;
